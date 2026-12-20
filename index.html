@@ -733,7 +733,17 @@ const ORDER = ['mix', 'lilies', 'roses', 'tulips', 'peonies', 'daisies', 'sunflo
 const MIXPOOL = ['roses', 'roses', 'lilies', 'peonies', 'tulips', 'gerberas', 'hydrangeas', 'daisies', 'sunflowers', 'chrysanthemums', 'irises', 'poppies', 'callas'];
 
 /* ---------- bouquet model ---------- */
-let stems = [], blades = [], sparks = [], tint = [190, 92, 140], ribbon = '#ffd0e4', cur = 'lilies';
+let stems = [], blades = [], sparks = [], tint = [190, 92, 140], ribbon = '#ffd0e4', cur = 'lilies', ext = null;
+// size the bouquet so every flower fits between the top of the screen and the buttons
+function fit() {
+  if (!ext || !W) return;
+  const nav = document.getElementById('nv'), navH = (nav && nav.offsetHeight || 64) + 10, topM = 16;
+  const availW = W * .99, availH = H - navH - topM;
+  const hTot = -ext.top + .75 + .22, wTot = 2 * ext.side;
+  S = Math.max(80, Math.min(availW / wTot, availH / hTot, 1000));
+  const extra = Math.max(0, availH - hTot * S);
+  cx = W / 2; cyH = topM + extra * .85 + (-ext.top) * S; tieY = cyH + S * .75; baseY = tieY + S * .22;
+}
 function build(type) {
   rng = seeded((Math.random() * 1e9) | 0);
   const ty = TYPES[type];
@@ -776,6 +786,12 @@ function build(type) {
   });
   sparks = Array.from({ length: 18 }, () => ({ x: (rng() - .5) * 1.25, y: -.95 + rng() * 1.25, ph: rng() * TAU, sp: .8 + rng() * 1.4, s: .5 + rng() * .8 }));
   tint = ty.smoke; ribbon = ty.rib;
+  let top = -.2, side = .3;
+  for (const st of stems) {
+    const rr = st.T.along ? (st.T.arch ? .3 : .22) : st.R * (st.bud ? 1.05 : 1);
+    top = Math.min(top, st.hy - rr); side = Math.max(side, Math.abs(st.hx) + (st.T.along ? .2 : st.R * .8));
+  }
+  ext = { top, side }; fit();
 }
 
 /* ---------- canvas setup ---------- */
@@ -858,7 +874,7 @@ function resize() {
   scene.width = cols * SS; scene.height = rows * SS;
   smoke.width = Math.ceil(cols / 2); smoke.height = Math.ceil(rows / 2); sImg = mx.createImageData(smoke.width, smoke.height);
   if (prog) { gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(uRes, cv.width, cv.height); gl.uniform2f(uGrid, cols, rows); buildGlyphs(); gl.uniform1f(uN, NG); }
-  S = Math.min(W * 1.0, H * .64); cx = W / 2; baseY = H * .99; tieY = baseY - S * .55; cyH = tieY - S * .75;
+  S = Math.min(W * 1.0, H * .64); cx = W / 2; baseY = H * .99; tieY = baseY - S * .55; cyH = tieY - S * .75; fit();
 }
 
 /* ---------- smoke ---------- */
@@ -968,6 +984,66 @@ function drawSparkle(c, x, y, s, a) {
   el(c, x, y, lw * .9, lw * .9, '#ffffff'); c.globalAlpha = 1;
 }
 
+/* ---------- effects: bloom bursts + drifting petals (decoration only) ---------- */
+let fx = [], petals = [], petalCols = [['#ff9cc2', '#ffe0ec']], lastNow = 0, petalAcc = 0;
+const easeBack = x => { x = cl(x); const c1 = 1.5, c3 = c1 + 1; return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2; };
+function petalColsFor(list) {
+  const out = [];
+  for (const st of list) {
+    const P = st.P || {}, m = P.m || P.b || P.t, l = P.r || P.t || '#ffffff';
+    if (m) out.push([m, l]);
+    else if (st.type === 'sunflowers') out.push(['#ffc61a', '#fff0a0']);
+  }
+  return out.length ? out : [['#ff9cc2', '#ffe0ec']];
+}
+function burst(x, y, r, col) {
+  fx.push({ k: 'flash', x, y, r: r * 1.3, a: 1, col });
+  const n = 9;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * TAU + Math.random() * .5, v = r * (1.6 + Math.random() * 1.4);
+    fx.push({ k: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, a: 1, s: .6 + Math.random() * .7 });
+  }
+}
+function spawnPetal(heads) {
+  const fromHead = heads.length && Math.random() < .7, h = fromHead ? heads[Math.floor(Math.random() * heads.length)] : null;
+  const col = petalCols[Math.floor(Math.random() * petalCols.length)];
+  petals.push({
+    x: h ? h[0] + (Math.random() - .5) * h[2] * 1.4 : cx + (Math.random() - .5) * W * 1.05,
+    y: h ? h[1] + (Math.random() - .5) * h[2] * .8 : cyH - S * .9 - Math.random() * S * .3,
+    vy: S * (.075 + Math.random() * .07), sw: S * (.04 + Math.random() * .05), sf: .7 + Math.random() * .9, ph: Math.random() * TAU,
+    rot: Math.random() * TAU, vr: (Math.random() - .5) * 2.2, fl: Math.random() * TAU, vf: 1.8 + Math.random() * 2.2,
+    s: S * (.036 + Math.random() * .026), col, back: Math.random() < .35, age: 0, x0: 0
+  });
+}
+function drawPetalFx(c, p) {
+  const fade = Math.min(1, p.age / .6) * cl((H - 6 - p.y) / (H * .12));
+  if (fade <= .02) return;
+  const x = p.x + Math.sin(p.ph + p.age * p.sf) * p.sw, f = Math.cos(p.fl + p.age * p.vf), sx2 = .25 + .75 * Math.abs(f);
+  c.save(); c.translate(x, p.y); c.rotate(p.rot + p.age * p.vr); c.scale(sx2, 1);
+  c.globalAlpha = fade * (p.back ? .55 : .95);
+  const s = p.s, g = c.createLinearGradient(0, -s, 0, s);
+  g.addColorStop(0, f > 0 ? p.col[1] : p.col[0]); g.addColorStop(1, f > 0 ? p.col[0] : p.col[1]);
+  c.beginPath(); c.moveTo(0, s); c.bezierCurveTo(s * .9, s * .35, s * .75, -s * .8, 0, -s * .62); c.bezierCurveTo(-s * .75, -s * .8, -s * .9, s * .35, 0, s);
+  c.fillStyle = g; c.fill();
+  c.strokeStyle = p.col[1]; c.lineWidth = lw * .7; c.globalAlpha *= .8; c.stroke();
+  c.restore(); c.globalAlpha = 1;
+}
+function stepFx(c, step) {
+  for (const f of fx) {
+    if (f.k === 'flash') {
+      f.a -= step * 1.6; if (f.a <= 0) continue;
+      const g = c.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * (1.25 - f.a * .25));
+      g.addColorStop(0, `rgba(255,255,255,${.75 * f.a})`); g.addColorStop(.35, f.col + Math.round(90 * f.a).toString(16).padStart(2, '0')); g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g; c.fillRect(f.x - f.r * 1.3, f.y - f.r * 1.3, f.r * 2.6, f.r * 2.6);
+    } else {
+      f.a -= step * .9; if (f.a <= 0) continue;
+      f.x += f.vx * step; f.y += f.vy * step; f.vx *= 1 - step * 2.2; f.vy = f.vy * (1 - step * 2.2) + S * .05 * step;
+      drawSparkle(c, f.x, f.y, S * .016 * f.s * (.5 + .5 * f.a), f.a);
+    }
+  }
+  fx = fx.filter(f => f.a > 0);
+}
+
 let t0 = performance.now(), frameN = 0, dt = 0, vYaw = 0, drag = null, lastTouch = -1e9;
 function updateView(now) {
   if (!drag) {
@@ -978,7 +1054,10 @@ function updateView(now) {
     }
   }
   pivY = (cyH + tieY) / 2;
-  setRot();
+  const it = reduce ? 1 : (now - t0) / 1000 / 6, ie = 1 - (1 - cl(it)) ** 3;
+  const sy = yaw, sp = pitch;
+  yaw += (1 - ie) * -2.2; pitch += (1 - ie) * .32;
+  setRot(); yaw = sy; pitch = sp;
 }
 cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; vYaw = 0; lastTouch = performance.now(); try { cv.setPointerCapture(e.pointerId); } catch (_) {} });
 cv.addEventListener('pointermove', e => {
@@ -998,6 +1077,8 @@ function render(now) {
   c.setTransform(SS / cw, 0, 0, SS / ch, 0, 0);
 
   updateView(now);
+  const step = Math.min(.05, lastNow ? (now - lastNow) / 1000 : 0); lastNow = now;
+  if (!reduce) for (const p of petals) if (p.back) drawPetalFx(c, p);
   const bl = blades.map(b => [b, bladePts(b, t)]).filter(x => x[1]);
   bl.forEach(([b, p]) => p[6][2] < 0 && drawBlade(c, b, p));
   const geo = stems.map(st => {
@@ -1007,6 +1088,13 @@ function render(now) {
   for (const o of geo) {
     const col = o.st.T.stem || ['#4f9450', '#c2ecac'];
     stroke(c, o.pts, col[0], col[1], S * (o.st.T.stem ? .014 : .011));
+    if (o.g > 0 && o.g < 1) {
+      const tp = o.pts[o.pts.length - 1], a = Math.sin(Math.PI * o.g);
+      const g = c.createRadialGradient(tp[0], tp[1], 0, tp[0], tp[1], S * .05);
+      g.addColorStop(0, `rgba(255,255,255,${.85 * a})`); g.addColorStop(.4, `rgba(200,255,190,${.35 * a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g; c.fillRect(tp[0] - S * .05, tp[1] - S * .05, S * .1, S * .1);
+      drawSparkle(c, tp[0], tp[1], S * .02 * (.7 + .3 * Math.sin(tt * 9 + o.st.ph)), a);
+    }
     for (const lf of o.st.lv) {
       const s = lf.s; if (o.g < s) continue;
       const [x, y, a] = at(o.full, s), e = sm((o.g - s) / .2);
@@ -1018,17 +1106,32 @@ function render(now) {
   drawRibbon(c, sm((t - 1.6) / 1.2));
   geo.forEach(o => o.z = o.full[o.full.length - 1][2]);
   geo.sort((a, b) => a.z - b.z);
+  const heads = [];
   for (const o of geo) {
     const st = o.st, r = st.R * S;
-    if (st.T.along) { st.T.along(c, st, o.full, o.g, o.k, r, t); continue; }
-    if (o.g < .72) continue;
+    if (st.T.along) {
+      st.T.along(c, st, o.full, o.g, o.k, r, t);
+      if (o.g > .9) { const tp = at(o.full, .85); heads.push([tp[0], tp[1], S * .12]); }
+      continue;
+    }
+    if (o.g < .72) { st.burst = 0; continue; }
     const tip = o.pts[o.pts.length - 1], pv = o.pts[o.pts.length - 2] || tip;
-    const gs = sm((o.g - .72) / .28);
+    const u = (o.g - .72) / .28, gs = reduce ? sm(u) : easeBack(u);
+    if (!st.burst && !reduce) { st.burst = 1; const P = st.P || {}; burst(tip[0], tip[1], r * (st.bud ? .6 : 1), P.m || P.b || '#ffd040'); }
+    if (!st.bud) heads.push([tip[0], tip[1], r]);
     c.save(); c.translate(tip[0], tip[1]);
     if (!st.T.free) c.rotate(st.T.side ? Math.atan2(tip[0] - pv[0], -(tip[1] - pv[1])) : st.hx * .5 + Math.sin(t * .9 + st.ph) * .03 * MOT);
+    if (!reduce && u < 1) c.rotate((1 - sm(u)) * (st.hx < 0 ? .9 : -.9));
     c.scale(gs, gs);
     st.T.d(c, r, o.k, st.P, st);
     c.restore();
+  }
+  stepFx(c, step);
+  if (!reduce) {
+    if (t > 5) { petalAcc += step * (t < 7 ? 6 : 3.4); while (petalAcc > 1) { petalAcc--; if (petals.length < 60) spawnPetal(heads); } }
+    for (const p of petals) { p.age += step; p.y += p.vy * step; }
+    petals = petals.filter(p => p.y < H + S * .1);
+    for (const p of petals) if (!p.back) drawPetalFx(c, p);
   }
   const sa = sm((t - 3.6) / 1.6);
   for (const p of sparks) {
@@ -1056,7 +1159,7 @@ row.innerHTML = ORDER.map(k => `<button type="button" id="b-${k}" data-k="${k}" 
 let tStart = performance.now();
 function start(k) {
   cur = TYPES[k] ? k : 'lilies';
-  build(cur); t0 = performance.now();
+  build(cur); t0 = performance.now(); fx = []; petals = []; petalAcc = 0; petalCols = petalColsFor(stems);
   row.querySelectorAll('[data-k]').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === cur));
   const b = document.getElementById('b-' + cur);
   b && b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
