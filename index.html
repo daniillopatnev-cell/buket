@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Букет для тебя</title>
+<meta name="claude:search" content="An animated bouquet of glowing flowers drawn from tiny text characters on a dark smoky background, like generative ASCII art. Stems grow, buds open into lilies, roses, tulips, peonies, daisies, sunflowers, lavender, orchids and more, with twinkling sparkles. Dragging turns the 3D bouquet around, and a row of buttons switches the kind of flowers — a digital flower gift or greeting card.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#040205;--ink:#f8e8f0;--acc:#ff6fa8}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
+body{font:16px/1.5 Manrope,system-ui,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}#gl:active{cursor:grabbing}
+nav{position:fixed;left:0;right:0;bottom:0;padding:0 0 calc(env(safe-area-inset-bottom) + 12px);opacity:0;transform:translateY(14px);transition:opacity 1.4s ease,transform 1.4s ease;pointer-events:none;background:linear-gradient(transparent,rgba(4,2,5,.75) 45%)}
+nav p{margin:0 16px 6px;text-align:center;font-size:14px;color:#e6c2d3;text-shadow:0 1px 6px #000}
+.on{opacity:1;transform:none;pointer-events:auto}
+.row{display:flex;gap:8px;overflow-x:auto;padding:4px 16px 6px;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.row::-webkit-scrollbar{display:none}
+.row>:first-child{margin-left:auto}.row>:last-child{margin-right:auto}
+button{flex:none;font:700 15px Manrope,system-ui,sans-serif;color:#fbe7f0;background:rgba(48,16,34,.82);border:1px solid rgba(255,150,195,.3);border-radius:999px;padding:0 17px;height:44px;scroll-snap-align:center;cursor:pointer;transition:background .25s,color .25s}
+button[aria-pressed=true]{background:var(--acc);color:#2a0717;border-color:var(--acc)}
+button.again{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.28)}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (hover:hover){button:hover{border-color:#ffb3d1}}
+</style>
+</head>
+<body>
+<canvas id="gl" tabindex="0" aria-label="Анимированный букет цветов. Потяните, чтобы повернуть"></canvas>
+<nav id="nv" aria-label="Выбор цветов">
+  <div class="row" id="row"></div>
+</nav>
+<script>
+{
+const TAU = Math.PI * 2;
+const cl = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
+const sm = x => { x = cl(x); return x * x * (3 - 2 * x); };
+const lerp = (a, b, u) => a + (b - a) * u;
+const seeded = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+let rng = seeded(1);
+const pick = a => a[Math.floor(rng() * a.length)];
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const MOT = reduce ? 0.3 : 1;
+
+/* ---------- drawing helpers ---------- */
+let lw = 2;
+function pPath(c, L, w, p, q, cu) {
+  const N = 9; c.beginPath();
+  for (let i = 0; i <= N; i++) { const s = i / N, h = w * Math.pow(Math.sin(Math.PI * Math.pow(s, p)), q), x = cu * L * s * s; i ? c.lineTo(x + h, -L * s) : c.moveTo(x + h, -L * s); }
+  for (let i = N - 1; i >= 0; i--) { const s = i / N, h = w * Math.pow(Math.sin(Math.PI * Math.pow(s, p)), q), x = cu * L * s * s; c.lineTo(x - h, -L * s); }
+  c.closePath();
+}
+function petal(c, L, w, o) {
+  if (L < 0.3 || w < 0.1) return;
+  const cu = o.cu || 0;
+  pPath(c, L, w, o.p ?? 1, o.q ?? 1, cu);
+  const st = o.st;
+  if (st.length === 1) c.fillStyle = st[0];
+  else { const g = c.createLinearGradient(0, 0, cu * L, -L); st.forEach((s, i) => g.addColorStop(i / (st.length - 1), s)); c.fillStyle = g; }
+  c.fill();
+  if (o.vn) {
+    c.save(); c.clip(); c.globalAlpha = o.va || .55; c.strokeStyle = o.vc; c.lineWidth = lw * .5;
+    const p = o.p ?? 1, q = o.q ?? 1;
+    for (let i = 1; i <= o.vn; i++) {
+      const fr = i / (o.vn + 1) * 2 - 1; c.beginPath();
+      for (let j = 0; j <= 8; j++) { const s = .04 + j / 8 * .86, h = w * Math.pow(Math.sin(Math.PI * Math.pow(s, p)), q); const x = fr * h * .85 + cu * L * s * s, y = -L * s; j ? c.lineTo(x, y) : c.moveTo(x, y); }
+      c.stroke();
+    }
+    c.restore(); pPath(c, L, w, o.p ?? 1, o.q ?? 1, cu);
+  }
+  if (o.rim) { c.strokeStyle = o.rim; c.lineWidth = o.lw || lw; c.stroke(); }
+  if (o.rib) { c.beginPath(); c.moveTo(0, -L * .04); c.quadraticCurveTo(cu * L * .2, -L * .45, cu * L * .72, -L * .85); c.strokeStyle = o.rib; c.lineWidth = lw * .7; c.stroke(); }
+}
+const el = (c, x, y, rx, ry, col, rot = 0) => { c.beginPath(); c.ellipse(x, y, Math.max(rx, .1), Math.max(ry, .1), rot, 0, TAU); if (col) c.fillStyle = col; c.fill(); };
+const line = (c, a, b, x, y) => { c.beginPath(); c.moveTo(a, b); c.lineTo(x, y); c.stroke(); };
+const rot = (c, a, fn) => { c.save(); c.rotate(a); fn(); c.restore(); };
+function bud(c, r, P, g, green = '#4f8a4a') {
+  petal(c, r * .8 * (.35 + .65 * g), r * .2 * (.5 + .5 * g), { p: 1.1, q: .75, st: [green, P.m, P.t], rim: P.r });
+}
+function ball(c, r, a, b) {
+  const g = c.createRadialGradient(-r * .3, -r * .3, 0, 0, 0, r); g.addColorStop(0, b); g.addColorStop(1, a);
+  el(c, 0, 0, r, r, g);
+}
+
+/* ---------- flowers: (ctx, radius, bloom 0..1, palette, flower) ---------- */
+function lily(c, r, k, P, f) {
+  if (k < .12) return bud(c, r * 1.1, P, k / .12, '#7fb36e');
+  const o = sm((k - .12) / .88);
+  c.scale(1, f.sq);
+  for (let j = 0; j < 6; j++) {
+    const jj = j < 3 ? j * 2 : (j - 3) * 2 + 1;
+    let A = f.rot + jj * TAU / 6; A = Math.atan2(Math.sin(A), Math.cos(A));
+    rot(c, A * o + (jj - 2.5) * .07 * (1 - o), () => {
+      const L = r * (.6 + .4 * o), w = r * (jj % 2 ? .2 : .25) * (.7 + .3 * o);
+      petal(c, L, w, { p: .85, q: .8, cu: .1 * o * (jj % 2 ? 1 : -1), st: [P.b, P.m, P.t], rim: P.r, rib: P.b, vn: 4, vc: P.b, va: .45 });
+      if (o > .4) { c.fillStyle = P.s; for (let s = 0; s < 9; s++) { const u = .1 + s * .045; c.fillRect((f.rnd[(s + jj * 9) % 48] - .5) * w * .9 - lw * .4, -L * u - lw * .5, lw * .9, lw * 1.1); } }
+    });
+  }
+  if (o > .3) {
+    c.globalAlpha = cl((o - .3) * 2);
+    for (let j = 0; j < 6; j++) {
+      const a = f.rot + j * TAU / 6 + .5, L = r * .58, ex = Math.sin(a) * L, ey = -Math.cos(a) * L;
+      c.strokeStyle = '#dff5c8'; c.lineWidth = lw * .5; c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(ex * .5 + ey * .15, ey * .5 - ex * .15, ex, ey); c.stroke();
+      el(c, ex, ey, lw * 1.4, lw * .9, '#b8481c', a);
+    }
+    c.strokeStyle = '#c8f0a0'; c.lineWidth = lw * .8; line(c, 0, 0, Math.sin(f.rot) * r * .62, -Math.cos(f.rot) * r * .62);
+    el(c, Math.sin(f.rot) * r * .62, -Math.cos(f.rot) * r * .62, lw * 1.3, lw * 1.3, '#9ad070');
+    el(c, 0, 0, lw * 1.3, lw * 1.3, '#e8f8cc');
+    c.globalAlpha = 1;
+  }
+}
+/* 3D lily: petals modelled in space around the flower axis, projected to screen */
+const cr3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const nz3 = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+function lily3(c, r, k, P, f) {
+  const st = (P, e) => e > .25 ? ['#fff8fb', P.b, P.m, P.m, P.t] : ['#8cc47a', P.m, P.t];
+  const base = { len: 1, th0: [.04, .48], th1: [.09, 1.85], p: .72, q: .7, cup: .38, ruf: .07, grow: .72, wg: .5, tj: .1, cv: 2.2, N: 20, st, rim: () => '#fff4fa', rw: 2, vn: 7, vc: () => '#fff2f8', va: .4, mid: () => '#fff6fa', mw: 1, ml: .8, spots: P => P.s, sn: 24, gloss: .45, ws: 3 };
+  flower3(c, r, k, P, f, {
+    rings: [{ ...base, n: 3, w: .22 }, { ...base, n: 3, off: .5, len: .93, w: .27 }],
+    center: (c, x, P, f) => {
+      const { A, U, V, o, r } = x; if (o < .3) return;
+      const gq = pt3(A, U, V, .12 * r, 0, 0), g = c.createRadialGradient(gq[0], gq[1], 0, gq[0], gq[1], r * .35);
+      g.addColorStop(0, 'rgba(255,255,240,.6)'); g.addColorStop(1, 'rgba(255,240,250,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(gq[0], gq[1], r * .35, 0, TAU); c.fill();
+      c.globalAlpha = cl((o - .35) * 2);
+      for (let j = 0; j < 7; j++) {
+        const pist = j === 6, phi = f.rot + j * TAU / 6 + .5, R = pist ? U : dirAt(A, U, V, phi);
+        const th = pist ? .12 : .32 + f.rnd[j + 20] * .1, L = r * (pist ? .82 : .72);
+        let p = [0, 0, 0]; c.beginPath(); c.moveTo(0, 0);
+        for (let i = 1; i <= 8; i++) { const d = at3(A, R, th * (i / 8) * 1.3); p = [p[0] + d[0] * L / 8, p[1] + d[1] * L / 8, p[2] + d[2] * L / 8]; c.lineTo(p[0], -p[1]); }
+        c.strokeStyle = '#e4f8cc'; c.lineWidth = lw * .7; c.stroke();
+        if (pist) el(c, p[0], -p[1], lw * 1.6, lw * 1.6, '#a8d870');
+        else { el(c, p[0], -p[1], lw * 2.4, lw * 1.1, '#7a2c0c', phi); el(c, p[0] - lw * .3, -p[1] - lw * .3, lw * 1.2, lw * .6, '#d0702a', phi); }
+      }
+      c.globalAlpha = 1;
+    }
+  });
+}
+function layered(c, r, k, P, f, rings, core) {
+  c.scale(1, f.sq);
+  // sepals
+  for (let j = 0; j < 5; j++) rot(c, f.rot + j * TAU / 5 + .3, () => petal(c, r * .62 * k, r * .1, { p: .8, q: 1, st: ['#2f6a30', '#6aa860'] }));
+  rings.forEach(([n, ls, ws, delay], ri) => {
+    const e = sm(k * 1.7 - delay);
+    if (e <= 0) return;
+    for (let j = 0; j < n; j++) {
+      const jit = (f.rnd[(ri * 9 + j) % 48] - .5);
+      rot(c, f.rot + (j + ri * .5) * TAU / n + jit * .25, () =>
+        petal(c, r * ls * (.45 + .55 * e) * (1 + jit * .12), r * ws * (.6 + .4 * e), { p: 1.5, q: .5, st: [P.a, P.m, P.t], rim: ri % 2 ? P.a : P.r, vn: 3, vc: P.a, va: .35 }));
+    }
+  });
+  core && core();
+}
+function rose(c, r, k, P, f) {
+  if (k < .1) return bud(c, r * .9, P, k / .1, '#3f7a3c');
+  const o = (k - .1) / .9;
+  layered(c, r, o, P, f, [[6, 1, .56, 1], [5, .86, .52, .75], [5, .7, .46, .5], [5, .55, .4, .25], [4, .4, .34, 0]], () => {
+    el(c, 0, 0, r * .24, r * .22, P.m);
+    c.lineWidth = lw * 1.1;
+    for (let i = 0; i < 4; i++) {
+      c.beginPath(); c.arc(0, 0, r * (.04 + .055 * i), f.rot + i * 1.9, f.rot + i * 1.9 + 4.2);
+      c.strokeStyle = P.x; c.stroke();
+      c.beginPath(); c.arc(lw * .4, -lw * .4, r * (.04 + .055 * i), f.rot + i * 1.9 + .2, f.rot + i * 1.9 + 3.2);
+      c.strokeStyle = P.r; c.lineWidth = lw * .6; c.stroke(); c.lineWidth = lw * 1.1;
+    }
+  });
+}
+function peony(c, r, k, P, f) {
+  if (k < .1) return ball(c, r * .3 * (.5 + 5 * k), '#3f7a3c', P.m);
+  const o = (k - .1) / .9;
+  layered(c, r, o, P, f, [[9, 1, .5, .9], [8, .86, .48, .7], [7, .68, .46, .45], [6, .5, .4, .2], [9, .32, .26, 0]], () => {
+    for (let i = 0; i < 10; i++) { const a = f.rnd[i] * TAU, d = f.rnd[i + 10] * r * .14; el(c, Math.cos(a) * d, Math.sin(a) * d, r * .07, r * .05, i % 2 ? P.t : P.m, a); }
+    if (P.y) for (let i = 0; i < 8; i++) { const a = i * .8 + f.rot; el(c, Math.cos(a) * r * .08, Math.sin(a) * r * .08, lw * .9, lw * .9, P.y); }
+  });
+}
+function tulip(c, r, k, P) {
+  const g = .55 + .45 * k, op = k * .32, L = r * 1.15 * g, w = r * .4 * g, st = [P.a, P.m, P.t];
+  petal(c, L * .97, w, { p: 1.25, q: .6, st, rim: P.r, vn: 5, vc: P.a, va: .3 });
+  rot(c, -.22 - op, () => petal(c, L, w * .95, { p: 1.25, q: .6, cu: -.06, st, rim: P.r, vn: 5, vc: P.t, va: .35 }));
+  rot(c, .22 + op, () => petal(c, L, w * .95, { p: 1.25, q: .6, cu: .06, st, rim: P.r, vn: 5, vc: P.t, va: .35 }));
+  petal(c, L * .9, w * .92, { p: 1.25, q: .62, st: [P.a, P.m, P.m], rim: P.r, rib: P.t, vn: 4, vc: P.t, va: .4 });
+}
+function calla(c, r, k, P) {
+  const g = .5 + .5 * k, L = r * 1.3 * g, w = r * .46 * (.35 + .65 * k);
+  petal(c, L, w, { p: 1.35, q: .55, cu: .22, st: [P.a, P.m, P.t], rim: P.r, vn: 4, vc: P.a, va: .3 });
+  if (k > .2) {
+    el(c, .12 * L, -L * .72, w * .55 * k, w * .22 * k, P.x, -.35);
+    c.strokeStyle = '#ffd84a'; c.lineWidth = lw * 1.7; line(c, 0, -L * .3, L * .1, -L * .7);
+  }
+}
+function rayed(c, r, k, P, f, rings, center) {
+  if (k < .1) return ball(c, r * .25 * (.5 + 5 * k), '#3f7a3c', '#8fc070');
+  const o = sm((k - .1) / .9);
+  c.scale(1, f.sq);
+  rings.forEach(([n, ls, ws, st, opt = {}], ri) => {
+    for (let j = 0; j < n; j++) rot(c, f.rot + (j + ri * .5) * TAU / n, () =>
+      petal(c, r * ls * (.3 + .7 * o), r * ws, { p: .9, q: .75, st, rim: P.rr || P.r, ...opt }));
+  });
+  center(o);
+}
+function daisy(c, r, k, P, f) {
+  rayed(c, r, k, P, f, [[26, 1, .09, [P.a, P.m, P.t], { rim: P.a, rib: P.a }]], o => {
+    const R = r * .27 * (.6 + .4 * o);
+    el(c, 0, 0, R, R, P.x || '#f6c21c');
+    c.fillStyle = '#c47e08'; for (let i = 0; i < 40; i++) { const d = Math.sqrt(i / 40) * R * .85, a = i * 2.39996; c.fillRect(Math.cos(a) * d - lw * .4, Math.sin(a) * d - lw * .4, lw * .8, lw * .8); }
+  });
+}
+function gerbera(c, r, k, P, f) {
+  rayed(c, r, k, P, f, [[22, 1, .11, [P.a, P.m, P.t], { rib: P.a }], [20, .74, .09, [P.a, P.a, P.m], { rib: P.a }], [16, .5, .07, [P.a, P.m, P.m]]], o => {
+    el(c, 0, 0, r * .3, r * .3, '#3a2210');
+    el(c, 0, 0, r * .2, r * .2, '#a9b443');
+    c.fillStyle = P.t; for (let i = 0; i < 14; i++) { const a = i * TAU / 14; c.fillRect(Math.cos(a) * r * .25, Math.sin(a) * r * .25, lw, lw); }
+  });
+}
+function sunflower(c, r, k, P, f) {
+  rayed(c, r, k, P, f, [[22, 1, .15, ['#d88a08', '#ffc61a', '#ffe066'], { p: 1, q: .9, rim: '#fff0a0', rib: '#d08a08' }], [22, .78, .14, ['#b86806', '#f0a818', '#ffd040'], { p: 1, q: .9, rim: '#ffe080' }]], o => {
+    const R = r * .46;
+    el(c, 0, 0, R, R, '#3a1e08');
+    for (let i = 0; i < 160; i++) { const d = Math.sqrt(i / 160) * R * .92, a = i * 2.39996; c.fillStyle = i % 3 ? '#7a4a16' : '#d0902a'; c.fillRect(Math.cos(a) * d - lw * .4, Math.sin(a) * d - lw * .4, lw * .8, lw * .8); }
+  });
+}
+function chrys(c, r, k, P, f) {
+  rayed(c, r, k, P, f, [[24, 1, .08, [P.a, P.m, P.t], { cu: .08 }], [20, .8, .085, [P.a, P.m, P.t], { cu: -.08 }], [16, .58, .09, [P.a, P.m, P.t], { cu: .1 }], [12, .36, .09, [P.a, P.m, P.t]]], () => {
+    el(c, 0, 0, r * .1, r * .1, P.x);
+  });
+}
+function poppy(c, r, k, P, f) {
+  if (k < .12) return ball(c, r * .28 * (.5 + 4 * k), '#3a6a34', '#8ab870');
+  const o = sm((k - .12) / .88);
+  c.scale(1, f.sq * .9);
+  const angs = [.785, 2.356, 3.927, 5.498].map(a => a + f.rot);
+  angs.sort((a, b) => Math.cos(b) - Math.cos(a));
+  for (const a of angs) rot(c, a, () => petal(c, r * .95 * (.45 + .55 * o), r * .62 * (.5 + .5 * o), { p: 1.5, q: .5, st: [P.a, P.m, P.t], rim: P.r, vn: 7, vc: P.a, va: .35 }));
+  el(c, 0, 0, r * .22, r * .22, '#14060e');
+  c.fillStyle = '#2a0c18'; for (let i = 0; i < 16; i++) { const a = i * TAU / 16; c.fillRect(Math.cos(a) * r * .3 - lw * .6, Math.sin(a) * r * .3 - lw * .6, lw * 1.2, lw * 1.2); }
+  el(c, 0, 0, r * .1, r * .1, '#9cc070');
+}
+function iris(c, r, k, P, f) {
+  if (k < .12) return bud(c, r * 1.1, P, k / .12, '#4a7a48');
+  const o = sm((k - .12) / .88), g = .5 + .5 * o;
+  c.scale(1, f.sq);
+  for (const a of [-.45, 0, .45]) rot(c, a * o, () => petal(c, r * .85 * g, r * .24 * g, { p: 1.3, q: .6, st: [P.a, P.t, P.t], rim: P.r, vn: 4, vc: P.a, va: .4 }));
+  for (const a of [Math.PI - 1, Math.PI, Math.PI + 1]) rot(c, lerp(0, a, o), () => {
+    petal(c, r * .95 * g, r * .36 * g, { p: 1.4, q: .55, st: [P.a, P.m, P.m], rim: P.r, vn: 6, vc: P.t, va: .5 });
+    c.strokeStyle = '#ffd23a'; c.lineWidth = lw * 1.5; line(c, 0, -r * .08, 0, -r * .45 * g);
+    c.strokeStyle = '#ffffff'; c.lineWidth = lw * .5; line(c, -r * .08, -r * .1, -r * .1, -r * .3 * g); line(c, r * .08, -r * .1, r * .1, -r * .3 * g);
+  });
+}
+function hydrangea(c, r, k, P, f) {
+  c.scale(1, f.sq * .95 + .05);
+  if (!f.hyd) {
+    f.hyd = [];
+    for (let i = 0; i < 40; i++) { const d = Math.sqrt((i + .5) / 40), a = i * 2.39996 + f.rot; f.hyd.push({ x: Math.cos(a) * d * r * .92, y: Math.sin(a) * d * r * .92, z: f.rnd[i % 48], a: f.rnd[(i * 7) % 48] * TAU, c: f.rnd[(i * 5 + 3) % 48] < .55 ? P.m : P.t }); }
+    f.hyd.sort((a, b) => a.y - b.y);
+  }
+  el(c, 0, 0, r * .95 * k, r * .95 * k, P.a);
+  const vis = k * 1.15;
+  f.hyd.forEach((p, i) => {
+    const e = sm((vis - (1 - Math.hypot(p.x, p.y) / r) * .4 - p.z * .2) * 2.2);
+    if (e <= 0) return;
+    const fs = r * .2 * (.85 + p.z * .3) * e;
+    c.save(); c.translate(p.x * (.6 + .4 * k), p.y * (.6 + .4 * k));
+    for (let q = 0; q < 4; q++) rot(c, p.a + q * TAU / 4, () => petal(c, fs, fs * .62, { p: 1.3, q: .5, st: [p.c], rim: P.r, lw: lw * .7 }));
+    el(c, 0, 0, lw * .8, lw * .8, P.x);
+    c.restore();
+  });
+}
+function orchidFlower(c, r, k, P) {
+  if (k < .15) return ball(c, r * .22 * (.5 + k * 3), '#6e8a5a', P.m);
+  const s = .45 + .55 * sm((k - .15) / .85), st = [P.a, P.m, P.t];
+  for (const a of [0, 2.25, -2.25]) rot(c, a, () => petal(c, r * .9 * s, r * .22 * s, { p: 1, q: .8, st, rim: P.r, vn: 2, vc: P.a, va: .35 }));
+  for (const a of [1.3, -1.3]) rot(c, a, () => petal(c, r * .8 * s, r * .5 * s, { p: 1.35, q: .5, st, rim: P.r, vn: 5, vc: P.a, va: .4 }));
+  rot(c, Math.PI, () => petal(c, r * .46 * s, r * .25 * s, { p: 1.2, q: .55, st: [P.x, P.x, P.l], rim: P.r }));
+  el(c, 0, -r * .04, r * .08 * s, r * .1 * s, '#fff6d0');
+}
+function blossom(c, r, k, P, a0) {
+  const s = .5 + .5 * k;
+  for (let j = 0; j < 5; j++) rot(c, a0 + j * TAU / 5, () => petal(c, r * s, r * .62 * s, { p: 1.3, q: .45, st: [P.a, P.m, P.t], rim: P.r, vn: 3, vc: P.a, va: .4 }));
+  c.strokeStyle = P.x; c.lineWidth = lw * .5;
+  for (let j = 0; j < 6; j++) { const a = a0 + j * 1.05; line(c, 0, 0, Math.cos(a) * r * .32, Math.sin(a) * r * .32); }
+  el(c, 0, 0, r * .14, r * .14, P.x);
+}
+
+/* along-stem flowers: drawn using the stem polyline */
+function at(pts, s) {
+  const f = cl(s) * (pts.length - 1), n = Math.min(Math.floor(f), pts.length - 2), u = f - n, a = pts[n], b = pts[n + 1];
+  return [lerp(a[0], b[0], u), lerp(a[1], b[1], u), Math.atan2(b[0] - a[0], -(b[1] - a[1]))];
+}
+function orchidAlong(c, st, pts, g, k, r) {
+  for (let i = 0; i < 4; i++) {
+    const s = .62 + i * .12; if (g < s + .02) continue;
+    const [x, y] = at(pts, s), kk = sm(k * 1.7 - i * .22), side = i % 2 ? 1 : -1;
+    const fx = x + side * r * .18, fy = y + r * .42;
+    c.strokeStyle = '#7fae68'; c.lineWidth = lw * .8; line(c, x, y, fx, fy - r * .2);
+    c.save(); c.translate(fx, fy); c.rotate(side * .12); c.scale(.55 + .45 * sm((g - s) * 8), .55 + .45 * sm((g - s) * 8));
+    orchid3(c, r * (1 - i * .08), kk, st.P, { ax: nz3([side * .3 + (st.rnd[i] - .5) * .3, .15, 1]), rnd: st.rnd, rot: 0 }); c.restore();
+  }
+}
+function lavAlong(c, st, pts, g, k, r) {
+  const P = st.P, m = 18;
+  for (let i = 0; i < m; i++) {
+    const u = i / (m - 1), s = .6 + u * .4; if (g < s) continue;
+    const [x, y, a] = at(pts, s), side = i % 2 ? 1 : -1, off = r * .12 * (1 - u * .5) * side;
+    const vis = sm(k * 1.6 - u * .6), sz = r * (.17 - u * .07) * (.55 + .45 * vis);
+    const px = x + Math.cos(a) * off, py = y + Math.sin(a) * off;
+    el(c, px, py, sz * 1.1, sz * 1.45, vis > .3 ? P.a : '#5d7a58', a + side * .4);
+    if (vis > .2) { c.globalAlpha = vis; el(c, px, py - sz * .2, sz * .75, sz, P.m, a + side * .4); el(c, px - sz * .2, py - sz * .45, sz * .3, sz * .3, P.t); c.globalAlpha = 1; }
+  }
+}
+function sakuraAlong(c, st, pts, g, k, r) {
+  [.48, .64, .8, .97].forEach((s, ci) => {
+    if (g < s) return;
+    const [x, y] = at(pts, s);
+    for (let fi = 0; fi < 2; fi++) {
+      const dx = (st.rnd[ci * 6 + fi] - .5) * r * 1.3, dy = (st.rnd[ci * 6 + fi + 3] - .6) * r * .9;
+      c.strokeStyle = '#7a5040'; c.lineWidth = lw * .8; line(c, x, y, x + dx, y + dy);
+      const kk = sm(k * 1.6 - ci * .15 - fi * .08);
+      c.save(); c.translate(x + dx, y + dy);
+      if (kk < .25) el(c, 0, 0, r * .14 * (.5 + kk * 2), r * .17 * (.5 + kk * 2), st.P.m);
+      else blossom3(c, r * .62, kk, st.P, { ax: nz3([dx / r * .8, .3 + st.rnd[ci + 10] * .5, 1]), rnd: st.rnd, rot: st.rnd[ci + fi * 4] * TAU });
+      c.restore();
+    }
+  });
+}
+
+/* ---------- global view rotation ---------- */
+let yaw = 0, pitch = 0, ROT = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+function setRot() {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  ROT = [cy, 0, sy, sp * sy, cp, -sp * cy, -cp * sy, sp, cp * cy];
+}
+const rotv = v => [ROT[0] * v[0] + ROT[1] * v[1] + ROT[2] * v[2], ROT[3] * v[0] + ROT[4] * v[1] + ROT[5] * v[2], ROT[6] * v[0] + ROT[7] * v[1] + ROT[8] * v[2]];
+function frame3(ax) { const A0 = ax || [0, .6, .8], [U0, V0] = basis3(A0); return [rotv(A0), rotv(U0), rotv(V0)]; }
+/* lighting */
+const hexCache = new Map();
+function rgbOf(h) {
+  let v = hexCache.get(h);
+  if (!v) { if (h[0] === '#') { const n = parseInt(h.slice(1), 16); v = [n >> 16 & 255, n >> 8 & 255, n & 255]; } else { const m = h.match(/[\d.]+/g) || [255, 255, 255]; v = [+m[0], +m[1], +m[2]]; } hexCache.set(h, v); }
+  return v;
+}
+const LD = nz3([-.45, -.62, .64]), HV = nz3([LD[0], LD[1], LD[2] + 1]);
+function lit(st, s, n, back, gloss, jt = 0) {
+  let a, b, u = 0;
+  if (st.length === 1) a = b = st[0];
+  else { const f = cl(s) * (st.length - 1), i = Math.min(Math.floor(f), st.length - 2); a = st[i]; b = st[i + 1]; u = f - i; }
+  const d = Math.max(0, n[0] * LD[0] + n[1] * LD[1] + n[2] * LD[2]);
+  const sp = Math.pow(Math.max(0, n[0] * HV[0] + n[1] * HV[1] + n[2] * HV[2]), 28) * gloss * 150;
+  const k = (.72 + .4 * d) * (back ? .82 : 1) * (1 + jt);
+  return `rgb(${Math.min(255, (a[0] + (b[0] - a[0]) * u) * k + sp) | 0},${Math.min(255, (a[1] + (b[1] - a[1]) * u) * k + sp) | 0},${Math.min(255, (a[2] + (b[2] - a[2]) * u) * k + sp) | 0})`;
+}
+function rawN(c0, c1, e0, e1, sgn) {
+  const ax = c1[0] - c0[0], ay = c1[1] - c0[1], az = c1[2] - c0[2];
+  const bx = (e0[0] + e1[0] - c0[0] - c1[0]) / 2, by = (e0[1] + e1[1] - c0[1] - c1[1]) / 2, bz = (e0[2] + e1[2] - c0[2] - c1[2]) / 2;
+  return nz3([(ay * bz - az * by) * sgn, (az * bx - ax * bz) * sgn, (ax * by - ay * bx) * sgn]);
+}
+function quadN(c0, c1, e0, e1, sgn) {
+  const ax = c1[0] - c0[0], ay = c1[1] - c0[1], az = c1[2] - c0[2];
+  const bx = (e0[0] + e1[0] - c0[0] - c1[0]) / 2, by = (e0[1] + e1[1] - c0[1] - c1[1]) / 2, bz = (e0[2] + e1[2] - c0[2] - c1[2]) / 2;
+  let n = nz3([(ay * bz - az * by) * sgn, (az * bx - ax * bz) * sgn, (ax * by - ay * bx) * sgn]);
+  const back = n[2] < 0; if (back) n = [-n[0], -n[1], -n[2]];
+  return [n, back];
+}
+
+/* ---------- generic 3D flower engine ---------- */
+function basis3(A) {
+  let U = cr3([0, 1, 0], A);
+  if (Math.hypot(U[0], U[1], U[2]) < .12) U = [1, 0, 0];
+  U = nz3(U);
+  return [U, cr3(A, U)];
+}
+const dirAt = (A, U, V, phi) => { const c = Math.cos(phi), s = Math.sin(phi); return [U[0] * c + V[0] * s, U[1] * c + V[1] * s, U[2] * c + V[2] * s]; };
+const at3 = (A, R, th) => { const c = Math.cos(th), s = Math.sin(th); return [A[0] * c + R[0] * s, A[1] * c + R[1] * s, A[2] * c + R[2] * s]; };
+// one petal in space -> projected outline
+function petalGeo(A, U, V, phi, e, rg, r, jit) {
+  const R = dirAt(A, U, V, phi), T = cr3(A, R), N = rg.N || 15;
+  const L = r * rg.len * (rg.grow ? lerp(rg.grow, 1, e) : 1) * (1 + jit * (rg.lj || 0));
+  const w = r * rg.w * (rg.wg ? lerp(rg.wg, 1, e) : 1);
+  const th0 = lerp(rg.th0[0], rg.th0[1], e) + jit * (rg.tj || 0), th1 = lerp(rg.th1[0], rg.th1[1], e) + jit * (rg.tj || 0);
+  const pw = rg.p ?? 1, qw = rg.q ?? 1, cupK = rg.cup ?? .3, ruf = rg.ruf || 0, cv = rg.cv || 2;
+  let p = [R[0] * r * (rg.r0 || 0) + A[0] * r * (rg.lift || 0), R[1] * r * (rg.r0 || 0) + A[1] * r * (rg.lift || 0), R[2] * r * (rg.r0 || 0) + A[2] * r * (rg.lift || 0)];
+  const cl = [], L1 = [], R1 = [];
+  let zs = 0;
+  for (let i = 0; i <= N; i++) {
+    const s = i / N, th = th0 + (th1 - th0) * Math.pow(s, cv), d = at3(A, R, th), nn = cr3(T, d);
+    const h = (rg.hs ? w * rg.hs(s) : w * Math.pow(Math.sin(Math.PI * Math.pow(s, pw)), qw)) * (1 + ruf * Math.sin(s * 23 + phi * 7));
+    const cp = h * cupK * (1 - s * .4);
+    cl.push([p[0], -p[1], p[2]]); zs += p[2];
+    L1.push([p[0] + T[0] * h - nn[0] * cp, -(p[1] + T[1] * h - nn[1] * cp), p[2] + T[2] * h - nn[2] * cp]);
+    R1.push([p[0] - T[0] * h - nn[0] * cp, -(p[1] - T[1] * h - nn[1] * cp), p[2] - T[2] * h - nn[2] * cp]);
+    p = [p[0] + d[0] * L / N, p[1] + d[1] * L / N, p[2] + d[2] * L / N];
+  }
+  const m = Math.floor(N * .45), a = cl[m], b = cl[m + 1];
+  const face = (b[0] - a[0]) * (L1[m][1] - R1[m][1]) - (b[1] - a[1]) * (L1[m][0] - R1[m][0]);
+  return { cl, L1, R1, z: zs / (N + 1) + (rg.zb || 0) * r, face, rg };
+}
+function drawPetal3(c, pt, P, e, f, k) {
+  const { cl, L1, R1, rg } = pt;
+  const path = () => { c.beginPath(); c.moveTo(cl[0][0], cl[0][1]); for (const q of L1) c.lineTo(q[0], q[1]); for (let i = R1.length - 1; i >= 0; i--) c.lineTo(R1[i][0], R1[i][1]); c.closePath(); };
+  const st = (rg.st ? rg.st(P, e) : [P.a, P.m, P.t]).map(rgbOf), N = cl.length - 1, gloss = rg.gloss ?? .35;
+  const m = Math.floor(N / 2), [n0, b0] = quadN(cl[m], cl[m + 1], L1[m], L1[m + 1], 1);
+  path(); c.fillStyle = lit(st, .5, n0, b0, 0); c.fill();
+  if (N >= 10) {
+    const ws = rg.ws || 1, lp = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+    for (let i = 0; i < N; i++) {
+      const s = (i + .5) / N;
+      const nl = rawN(cl[i], cl[i + 1], L1[i], L1[i + 1], 1), nr = rawN(cl[i], cl[i + 1], R1[i], R1[i + 1], -1);
+      const nc = nz3([nl[0] + nr[0], nl[1] + nr[1], nl[2] + nr[2]]);
+      for (const [E, nE] of [[L1, nl], [R1, nr]]) {
+        for (let j = 0; j < ws; j++) {
+          const f0 = j / ws, f1 = (j + 1) / ws, u = (j + .5) / ws * .8 + .1;
+          let n = nz3([nc[0] + (nE[0] - nc[0]) * u, nc[1] + (nE[1] - nc[1]) * u, nc[2] + (nE[2] - nc[2]) * u]);
+          const back = n[2] < 0; if (back) n = [-n[0], -n[1], -n[2]];
+          const a = lp(cl[i], E[i], f0), b = lp(cl[i], E[i], f1), d = lp(cl[i + 1], E[i + 1], f1), e2 = lp(cl[i + 1], E[i + 1], f0);
+          c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineTo(d[0], d[1]); c.lineTo(e2[0], e2[1]); c.closePath();
+          c.fillStyle = lit(st, s, n, back, gloss, (((i * 7919 + j * 131 + pt.j * 977 + (E === L1 ? 0 : 53)) % 101) / 101 - .5) * .1); c.fill();
+        }
+      }
+    }
+  } else {
+    const tip = cl[N];
+    for (const [E, sg] of [[L1, 1], [R1, -1]]) {
+      const [n, back] = quadN(cl[m], cl[m + 1], E[m], E[m + 1], sg);
+      c.beginPath(); c.moveTo(cl[0][0], cl[0][1]); for (const q of E) c.lineTo(q[0], q[1]); for (let i = N; i >= 0; i--) c.lineTo(cl[i][0], cl[i][1]); c.closePath();
+      if (st.length === 1) c.fillStyle = lit(st, 0, n, back, gloss);
+      else { const g = c.createLinearGradient(cl[0][0], cl[0][1], tip[0], tip[1]); st.forEach((_, i) => g.addColorStop(i / (st.length - 1), lit(st, i / (st.length - 1), n, back, gloss))); c.fillStyle = g; }
+      c.fill();
+    }
+  }
+  path();
+  if (rg.vn || rg.mid || rg.spots) {
+    c.save(); c.clip();
+    if (rg.vn) {
+      c.strokeStyle = rg.vc ? rg.vc(P) : P.t; c.lineWidth = lw * .45; c.globalAlpha = rg.va || .4;
+      for (let v = 1; v <= rg.vn; v++) {
+        const fr = v / (rg.vn + 1) * 2 - 1, af = Math.abs(fr) * .9; c.beginPath();
+        for (let i = 1; i < cl.length - 1; i++) { const o = fr > 0 ? L1[i] : R1[i], x = lerp(cl[i][0], o[0], af), y = lerp(cl[i][1], o[1], af); i > 1 ? c.lineTo(x, y) : c.moveTo(x, y); }
+        c.stroke();
+      }
+      c.globalAlpha = 1;
+    }
+    if (rg.mid) {
+      c.strokeStyle = rg.mid(P); c.lineWidth = lw * (rg.mw || 1); c.globalAlpha = .9; c.beginPath();
+      const end = Math.floor((cl.length - 1) * (rg.ml || .85));
+      for (let i = 1; i <= end; i++) i > 1 ? c.lineTo(cl[i][0], cl[i][1]) : c.moveTo(cl[i][0], cl[i][1]);
+      c.stroke(); c.globalAlpha = 1;
+    }
+    if (rg.spots && e > .4) {
+      c.fillStyle = rg.spots(P);
+      for (let i = 0; i < (rg.sn || 10); i++) {
+        const s = 2 + Math.floor(f.rnd[(i * 5 + pt.j) % 48] * (cl.length - 1) * .3), fr = (f.rnd[(i * 3 + pt.j * 7) % 48] - .5) * 1.4, o = fr > 0 ? L1[s] : R1[s];
+        el(c, lerp(cl[s][0], o[0], Math.abs(fr)), lerp(cl[s][1], o[1], Math.abs(fr)), lw * (.45 + f.rnd[(i * 11 + pt.j) % 48] * .5), lw * (.45 + f.rnd[(i * 13 + pt.j) % 48] * .5));
+      }
+    }
+    c.restore();
+  }
+  if (rg.rim !== 0) { path(); c.strokeStyle = rg.rim ? rg.rim(P) : P.r; c.lineWidth = lw * (rg.rw || 1.6); c.stroke(); }
+}
+// projected disk (ring of points on the plane perpendicular to the axis)
+function disk3(c, A, U, V, lift, rad, fill, n = 28) {
+  c.beginPath();
+  for (let i = 0; i <= n; i++) {
+    const d = dirAt(A, U, V, i / n * TAU), x = A[0] * lift + d[0] * rad, y = A[1] * lift + d[1] * rad;
+    i ? c.lineTo(x, -y) : c.moveTo(x, -y);
+  }
+  c.closePath(); c.fillStyle = fill; c.fill();
+}
+const pt3 = (A, U, V, lift, rad, phi) => { const d = dirAt(A, U, V, phi); return [A[0] * lift + d[0] * rad, -(A[1] * lift + d[1] * rad), A[2] * lift + d[2] * rad]; };
+function flower3(c, r, k, P, f, spec) {
+  const [A, U, V] = frame3(f.ax);
+  const o = f.bud ? k * .07 : sm(k);
+  const list = [];
+  spec.rings.forEach((rg, ri) => {
+    const e = rg.delay != null ? sm(o * 1.7 - rg.delay) : o;
+    if (rg.show != null && e < rg.show) return;
+    const angs = rg.angs || Array.from({ length: rg.n }, (_, j) => (j + (rg.off || 0)) * TAU / rg.n);
+    angs.forEach((a0, j) => {
+      const jit = f.rnd[(ri * 13 + j * 5) % 48] - .5;
+      const g = petalGeo(A, U, V, (rg.fixed ? 0 : f.rot) + a0 + jit * (rg.aj || 0), e, rg, r, jit);
+      g.j = j + ri * 7; g.e = e; list.push(g);
+    });
+  });
+  list.sort((a, b) => a.z - b.z);
+  const ctx = { A, U, V, o, r };
+  const zc = (spec.cz ?? 0) * r;
+  if (spec.top) { list.forEach(p => drawPetal3(c, p, P, p.e, f)); spec.center && spec.center(c, ctx, P, f); }
+  else {
+    list.filter(p => p.z < zc).forEach(p => drawPetal3(c, p, P, p.e, f));
+    spec.center && spec.center(c, ctx, P, f);
+    list.filter(p => p.z >= zc).forEach(p => drawPetal3(c, p, P, p.e, f));
+  }
+}
+
+/* ---------- 3D flower definitions ---------- */
+const GREEN_SEPAL = { st: () => ['#2f6a30', '#5f9e58'], rim: () => '#9ccf88', rw: .8, noshade: 1 };
+const sepals = (n, len, th) => ({ ...GREEN_SEPAL, n, len, w: .09, th0: [.05, th], th1: [.05, th + .25], p: .8, q: 1, cup: .1, off: .3, zb: -.3, N: 8 });
+function rose3(c, r, k, P, f) {
+  flower3(c, r, k, P, f, {
+    rings: [
+      sepals(5, .62, 1.6),
+      { n: 6, len: .82, w: .44, th0: [.08, .62], th1: [.1, 1.3], p: 1.45, q: .5, cup: .6, delay: .75, grow: .6, vn: 5, va: .22, vc: P => P.a, off: .2, aj: .3, lj: .2 },
+      { n: 5, len: .7, w: .42, th0: [.07, .4], th1: [.08, .78], p: 1.45, q: .5, cup: .7, delay: .5, grow: .6, vn: 5, va: .22, vc: P => P.a, off: .6, aj: .3, lj: .2 },
+      { n: 5, len: .58, w: .38, th0: [.05, .24], th1: [.05, .42], p: 1.45, q: .5, cup: .95, delay: .28, vn: 2, va: .3, vc: P => P.a, aj: .3 },
+      { n: 4, len: .48, w: .34, th0: [.03, .12], th1: [.02, .16], p: 1.4, q: .5, cup: 1.1, delay: .1, off: .5, aj: .3 },
+      { n: 3, len: .4, w: .3, th0: [.02, .05], th1: [0, .04], p: 1.4, q: .5, cup: 1.2, st: P => [P.a, P.m, P.m], rim: P => P.t },
+    ],
+    center: (c, x, P) => {
+      if (x.o < .3) return; const { A, U, V, r } = x;
+      c.lineWidth = lw * 1.2;
+      for (let i = 0; i < 3; i++) {
+        c.beginPath();
+        for (let j = 0; j <= 16; j++) { const a = i * 2.1 + j / 16 * 4.2, q = pt3(A, U, V, (.36 + i * .02) * r, (.04 + .05 * i + j / 16 * .04) * r, a); j ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }
+        c.strokeStyle = P.x; c.stroke();
+      }
+    }, top: 1
+  });
+}
+function peony3(c, r, k, P, f) {
+  const rings = [sepals(5, .55, 1.7)];
+  const lay = [[10, .95, .46, .95, 1.75, .8], [9, .85, .44, .7, 1.35, .6], [8, .72, .4, .5, .95, .42], [8, .58, .36, .32, .6, .25], [7, .46, .3, .18, .32, .1], [6, .34, .24, .06, .1, 0]];
+  lay.forEach(([n, len, w, a0, a1, d], i) => rings.push({ n, len, w, th0: [.05, a0], th1: [.05, a1], p: 1.5, q: .45, cup: .75, ruf: .1, delay: d, grow: .6, off: i * .37, aj: .45, lj: .25, tj: .25, vn: i < 3 ? 5 : 2, va: .2, vc: P => P.a, rim: i % 2 ? (P => P.a) : undefined }));
+  flower3(c, r, k, P, f, { rings, center: P.y ? (c, x, P) => { if (x.o < .6) return; c.fillStyle = P.y; for (let i = 0; i < 9; i++) { const q = pt3(x.A, x.U, x.V, .3 * x.r, .07 * x.r, i * .7); el(c, q[0], q[1], lw * .9, lw * .9); } } : null, cz: .25 });
+}
+function tulip3(c, r, k, P, f) {
+  const st = (P) => [P.a, P.m, P.t];
+  flower3(c, r, k, P, f, {
+    rings: [
+      { n: 3, len: 1.02, w: .38, th0: [.06, .3], th1: [.02, .5], p: 1.15, q: .62, cup: .55, grow: .6, wg: .7, vn: 5, va: .3, vc: P => P.t, st, cv: 1.5 },
+      { n: 3, off: .5, len: .96, w: .36, th0: [.04, .2], th1: [.0, .3], p: 1.15, q: .62, cup: .6, grow: .6, wg: .7, vn: 4, va: .3, vc: P => P.t, st, cv: 1.5, zb: -.05 },
+    ]
+  });
+}
+function rayed3(rings, center, opts = {}) {
+  return (c, r, k, P, f) => flower3(c, r, k, P, f, { rings: [sepals(14, .3, 1.75), ...rings], center, top: 1, ...opts });
+}
+const disc = (rads, dots) => (c, x, P) => {
+  const { A, U, V, r } = x;
+  rads.forEach(([lift, rad, col]) => disk3(c, A, U, V, lift * r, rad * r * (.4 + .6 * x.o), col));
+  if (dots && x.o > .2) {
+    const [n, rad, cols, lift] = dots;
+    for (let i = 0; i < n; i++) { const d = Math.sqrt((i + .5) / n) * rad * r * (.4 + .6 * x.o), q = pt3(A, U, V, lift * r + (1 - d / (rad * r)) * r * .03, d, i * 2.39996); c.fillStyle = cols[i % cols.length]; c.fillRect(q[0] - lw * .45, q[1] - lw * .45, lw * .9, lw * .9); }
+  }
+};
+const daisy3 = rayed3([
+  { n: 26, len: .78, w: .075, r0: .19, th0: [.2, 1.38], th1: [.15, 1.62], p: .9, q: .7, cup: .2, grow: .4, aj: .08, tj: .15, rim: P => P.a, rw: 1, mid: P => P.a, mw: .5, N: 9 },
+], disc([[.05, .22, '#e8a810'], [.08, .17, '#ffcf2a']], [130, .2, ['#c47e08', '#ffe060', '#e8a010'], .08]));
+const gerbera3 = rayed3([
+  { n: 24, len: .82, w: .085, r0: .22, th0: [.25, 1.35], th1: [.2, 1.6], p: .9, q: .75, cup: .25, grow: .4, aj: .06, tj: .12, mid: P => P.a, mw: .6, N: 9 },
+  { n: 22, off: .5, len: .62, w: .07, r0: .22, th0: [.22, 1.2], th1: [.2, 1.4], p: .9, q: .75, cup: .25, grow: .4, st: P => [P.a, P.a, P.m], N: 8, zb: .02 },
+], disc([[.04, .24, '#2a1608'], [.07, .14, '#a9b443']], [30, .13, ['#7a8a20', '#d8e070'], .07]));
+const sunflower3 = rayed3([
+  { n: 26, len: .62, w: .11, r0: .38, th0: [.3, 1.3], th1: [.25, 1.65], p: 1, q: .9, cup: .35, grow: .4, aj: .08, tj: .15, st: () => ['#c87a06', '#ffc61a', '#ffe066'], rim: () => '#fff0a0', mid: () => '#d89010', mw: .6, N: 9 },
+  { n: 26, off: .5, len: .55, w: .1, r0: .37, th0: [.25, 1.15], th1: [.25, 1.4], p: 1, q: .9, cup: .35, grow: .4, st: () => ['#a85a04', '#f0a818', '#ffd040'], rim: () => '#ffe080', N: 8, zb: .02 },
+], disc([[.03, .42, '#2e1806'], [.05, .32, '#4a2a0e']], [380, .4, ['#7a4a16', '#2a1406', '#d0902a', '#5a3410'], .06]));
+function chrys3(c, r, k, P, f) {
+  const rings = [sepals(12, .3, 1.8)];
+  [[30, .78, .07, 1.5, 1.75], [26, .66, .07, 1.15, 1.3], [22, .54, .068, .8, .85], [18, .42, .065, .5, .45], [14, .3, .06, .25, .15]].forEach(([n, len, w, a0, a1], i) =>
+    rings.push({ n, len, w, th0: [.1, a0], th1: [.08, a1], p: 1.25, q: .7, cup: .7, grow: .5, delay: (4 - i) * .12, off: i * .31, aj: .1, tj: .12, N: 8, rim: P => P.rr || P.r, rw: .9 }));
+  flower3(c, r, k, P, f, { rings });
+}
+function poppy3(c, r, k, P, f) {
+  flower3(c, r, k, P, f, {
+    rings: [
+      { n: 2, len: .92, w: .62, th0: [.08, .55], th1: [.05, 1.15], p: 1.55, q: .5, cup: .5, ruf: .08, grow: .5, vn: 7, va: .35, vc: P => P.a },
+      { n: 2, off: .5, len: .84, w: .58, th0: [.06, .38], th1: [.04, .85], p: 1.55, q: .5, cup: .6, ruf: .08, grow: .5, vn: 7, va: .35, vc: P => P.a },
+    ],
+    center: (c, x) => {
+      if (x.o < .3) return;
+      const { A, U, V, r } = x;
+      disk3(c, A, U, V, .1 * r, .17 * r, '#14060e');
+      c.fillStyle = '#2a0c18';
+      for (let i = 0; i < 22; i++) { const q = pt3(A, U, V, .16 * r, .2 * r, i * TAU / 22); c.fillRect(q[0] - lw * .6, q[1] - lw * .6, lw * 1.2, lw * 1.2); }
+      disk3(c, A, U, V, .19 * r, .08 * r, '#9cc070');
+      c.strokeStyle = '#3a4a20'; c.lineWidth = lw * .5;
+      const ctr = pt3(A, U, V, .2 * r, 0, 0);
+      for (let i = 0; i < 8; i++) { const q = pt3(A, U, V, .2 * r, .075 * r, i * TAU / 8); line(c, ctr[0], ctr[1], q[0], q[1]); }
+    }, cz: .15
+  });
+}
+function iris3(c, r, k, P, f) {
+  flower3(c, r, k, P, f, {
+    rings: [
+      { n: 3, len: .82, w: .26, th0: [.05, .32], th1: [.02, .08], p: 1.3, q: .6, cup: .6, ruf: .06, grow: .6, st: P => [P.a, P.t, P.t], vn: 4, va: .35, vc: P => P.a },
+      { n: 3, off: .5, len: .98, w: .36, th0: [.08, .75], th1: [.1, 2.4], p: 1.4, q: .55, cup: .3, ruf: .06, grow: .6, delay: .1, st: P => [P.a, P.m, P.m], vn: 6, va: .45, vc: () => '#ffffff', mid: () => '#ffd23a', mw: 1.7, ml: .45 },
+      { n: 3, off: .5, len: .42, w: .1, th0: [.05, .55], th1: [.05, .7], p: 1, q: .8, cup: .5, st: P => [P.m, P.t], zb: .05, N: 6 },
+    ]
+  });
+}
+function hydrangea3(c, r, k, P, f) {
+  const A = f.ax || [0, .6, .8], [U, V] = basis3(A);
+  if (!f.hyd) {
+    f.hyd = [];
+    for (let i = 0; i < 70; i++) {
+      const y = 1 - (i + .5) / 70 * 1.6, rr = Math.sqrt(Math.max(0, 1 - y * y)), a = i * 2.39996;
+      const n = nz3([A[0] * y + (U[0] * Math.cos(a) + V[0] * Math.sin(a)) * rr, A[1] * y + (U[1] * Math.cos(a) + V[1] * Math.sin(a)) * rr, A[2] * y + (U[2] * Math.cos(a) + V[2] * Math.sin(a)) * rr]);
+      f.hyd.push({ n, c: f.rnd[(i * 5) % 48] < .5 ? P.m : P.t, z: f.rnd[(i * 7) % 48], rot: f.rnd[(i * 3) % 48] * TAU });
+    }
+  }
+  const hs = f.hyd.map(h => ({ h, n: rotv(h.n) })).sort((a, b) => a.n[2] - b.n[2]);
+  c.globalAlpha = .75; disk3(c, [0, 0, 1], [1, 0, 0], [0, 1, 0], 0, r * .9 * k, '#141026'); c.globalAlpha = 1;
+  const rg = { len: .3, w: .22, th0: [1.1, 1.3], th1: [1.2, 1.45], p: 1.3, q: .5, cup: .35, N: 6, rw: .7, shade: .35 };
+  for (const { h, n } of hs) {
+    if (n[2] < -.15) continue;
+    const e = sm(k * 1.5 - h.z * .5); if (e <= 0) continue;
+    const x = n[0] * r * .82, y = -n[1] * r * .82, [u, v] = basis3(n), fr = r * .78 * (.5 + .5 * e);
+    c.save(); c.translate(x, y);
+    for (let q = 0; q < 4; q++) drawPetal3(c, petalGeo(n, u, v, h.rot + q * TAU / 4, e, { ...rg, st: () => [h.c] }, fr, 0), P, e, f);
+    el(c, 0, 0, lw * .8, lw * .8, P.x);
+    c.restore();
+  }
+}
+function calla3(c, r, k, P, f) {
+  // funnel-shaped spathe: a ring of strips forming a cone, plus a pointed lip at the back
+  const [A, U, V] = frame3(f.ax || [0, 1, .4]), o = sm(k);
+  const cone = { len: 1.02, w: .2, th0: [.06, .2], th1: [.05, .5], cup: 0, N: 10, rim: 0, noshade: 1, hs: s => .3 + .7 * s, grow: .6, st: P => [P.a, P.m, P.t] };
+  const lip = { len: 1.3, w: .34, th0: [.06, .2], th1: [.08, .95], p: 1.25, q: .55, cup: .4, N: 12, grow: .6, st: P => [P.a, P.m, P.t], vn: 4, va: .3, vc: P => P.a };
+  const strips = [];
+  for (let i = 0; i < 12; i++) { const g = petalGeo(A, U, V, i * TAU / 12, o, cone, r, 0); g.j = i; strips.push(g); }
+  const lipG = petalGeo(A, U, V, Math.PI / 2, o, lip, r, 0); lipG.j = 20;
+  const back = strips.filter(g => g.z < 0), front = strips.filter(g => g.z >= 0);
+  drawPetal3(c, lipG, P, o, f);
+  back.forEach(g => drawPetal3(c, g, P, o, f));
+  // mouth of the funnel
+  const tips = strips.map(g => g.cl[g.cl.length - 1]);
+  c.beginPath(); tips.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.closePath();
+  c.fillStyle = P.x; c.fill();
+  if (o > .25) { const a = pt3(A, U, V, .15 * r, 0, 0), b = pt3(A, U, V, .78 * r, .05 * r, Math.PI / 2); c.strokeStyle = '#ffd84a'; c.lineWidth = lw * 2.6; line(c, a[0], a[1], b[0], b[1]); }
+  front.forEach(g => drawPetal3(c, g, P, o, f));
+  c.beginPath(); tips.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.closePath();
+  c.strokeStyle = P.r; c.lineWidth = lw * 1.8; c.stroke();
+  // outer silhouette lines of the cone
+  c.strokeStyle = P.r; c.lineWidth = lw * 1.2;
+  const sx = strips.map(g => g.cl), left = sx.reduce((m, q) => q[q.length - 1][0] < m[m.length - 1][0] ? q : m), right = sx.reduce((m, q) => q[q.length - 1][0] > m[m.length - 1][0] ? q : m);
+  for (const q of [left, right]) { c.beginPath(); q.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke(); }
+}
+function orchid3(c, r, k, P, f) {
+  const U90 = Math.PI / 2;
+  flower3(c, r, k, P, f, {
+    rings: [
+      { angs: [U90, U90 + 2.2, U90 - 2.2], fixed: 1, len: .92, w: .2, th0: [.25, 1.35], th1: [.2, 1.5], p: 1, q: .8, cup: .25, grow: .5, vn: 2, va: .35, vc: P => P.a },
+      { angs: [U90 - 1.15, U90 + 1.15], fixed: 1, len: .82, w: .46, th0: [.25, 1.3], th1: [.2, 1.45], p: 1.35, q: .5, cup: .3, grow: .5, vn: 6, va: .4, vc: P => P.a, zb: .05 },
+      { angs: [-U90], fixed: 1, len: .5, w: .25, th0: [.3, .8], th1: [.3, 1.3], p: 1.2, q: .55, cup: .9, grow: .5, st: P => [P.x, P.x, P.l], rim: P => P.r, zb: .15 },
+    ],
+    center: (c, x) => { if (x.o < .3) return; const q = pt3(x.A, x.U, x.V, .12 * x.r, .04 * x.r, Math.PI / 2); el(c, q[0], q[1], x.r * .07, x.r * .09, '#fff6d0'); }, top: 1
+  });
+}
+function blossom3(c, r, k, P, f) {
+  flower3(c, r, k, P, f, {
+    rings: [{ n: 5, len: .55, w: .34, th0: [.3, 1.2], th1: [.3, 1.4], p: 1.3, q: .45, cup: .4, grow: .5, vn: 3, va: .35, vc: P => P.a, N: 8 }],
+    center: (c, x, P) => {
+      if (x.o < .3) return; const { A, U, V, r } = x;
+      c.strokeStyle = P.x; c.lineWidth = lw * .5;
+      for (let i = 0; i < 9; i++) { const q = pt3(A, U, V, .12 * r, .2 * r, i * .7); line(c, 0, 0, q[0], q[1]); el(c, q[0], q[1], lw * .7, lw * .7, '#ffe080'); }
+      disk3(c, A, U, V, .03 * r, .08 * r, P.x);
+    }, top: 1
+  });
+}
+
+/* ---------- palettes & types ---------- */
+const PAL = {
+  lilyPink: { b: '#ffb4d6', m: '#dc3480', t: '#f070ac', r: '#ffe8f3', s: '#5a0830' },
+  lilyDeep: { b: '#f290be', m: '#a8145a', t: '#d84a8c', r: '#ffd6ea', s: '#3a0420' },
+  lilyWhite: { b: '#fff1b8', m: '#fff0f5', t: '#ffffff', r: '#ffffff', s: '#d0688f' },
+  lilyTiger: { b: '#ffe08a', m: '#ff7a2a', t: '#ffa255', r: '#ffe6c0', s: '#4a1206' },
+  roseRed: { a: '#5a0614', m: '#cf1430', t: '#ff4d62', r: '#ff9daa', x: '#3a0008' },
+  rosePink: { a: '#a3204f', m: '#f06494', t: '#ffb6ce', r: '#ffe2ec', x: '#6a0a30' },
+  roseWhite: { a: '#d8c6b0', m: '#fff3ea', t: '#ffffff', r: '#ffffff', x: '#b89c80' },
+  rosePeach: { a: '#c9562e', m: '#ff9f75', t: '#ffd2b0', r: '#fff0e0', x: '#8a3010' },
+  tRed: { a: '#6a0a10', m: '#e81e2c', t: '#ff6a5a', r: '#ffb0a0' },
+  tYellow: { a: '#c88a00', m: '#ffd21a', t: '#fff07a', r: '#fffad0' },
+  tPink: { a: '#a8306a', m: '#ff7ab4', t: '#ffc4dc', r: '#ffe8f2' },
+  tPurple: { a: '#3a1060', m: '#8a3ccf', t: '#c49af0', r: '#ecdcff' },
+  tWhite: { a: '#b8c8a0', m: '#f6f4ea', t: '#ffffff', r: '#ffffff' },
+  pPink: { a: '#b02a64', m: '#f2609c', t: '#ffb4d2', r: '#ffd8e8', y: '#ffd860' },
+  pCoral: { a: '#b02030', m: '#ff5a5a', t: '#ffa898', r: '#ffd8cc', y: '#ffe070' },
+  pWhite: { a: '#d07aa0', m: '#ffd6e6', t: '#fff4f8', r: '#fff', y: '#ffd860' },
+  pMagenta: { a: '#7a0a4a', m: '#d42a86', t: '#ff86c0', r: '#ffd0e8' },
+  dWhite: { a: '#d8dce8', m: '#ffffff', t: '#ffffff', r: '#ffffff', x: '#f8c21c' },
+  dPink: { a: '#e88ab0', m: '#ffd0e2', t: '#ffffff', r: '#ffffff', x: '#f8c21c' },
+  gOrange: { a: '#c0400a', m: '#ff7a1a', t: '#ffaa50', r: '#ffd8a0' },
+  gPink: { a: '#b0205a', m: '#ff4f95', t: '#ff9cc4', r: '#ffd8e8' },
+  gYellow: { a: '#d09000', m: '#ffd01a', t: '#fff07a', r: '#fffad0' },
+  gRed: { a: '#80060e', m: '#f0182a', t: '#ff6060', r: '#ffb0b0' },
+  cYellow: { a: '#a86a00', m: '#ffc020', t: '#ffe070', r: '#fff', rr: '#8a5000', x: '#a06a00' },
+  cWhite: { a: '#a8b08a', m: '#f0f2e4', t: '#ffffff', r: '#fff', rr: '#7a8a60', x: '#d8c040' },
+  cLilac: { a: '#6a2a7a', m: '#c070d8', t: '#ecc0f8', r: '#fff', rr: '#4a1a5a', x: '#ffe070' },
+  cOrange: { a: '#983008', m: '#ff7a1a', t: '#ffb060', r: '#fff', rr: '#6a1a00', x: '#7a2a00' },
+  hBlue: { a: '#2a3a8a', m: '#6a8cff', t: '#b4c8ff', r: '#e6eeff', x: '#f4f0ff' },
+  hPink: { a: '#8a2a5a', m: '#ff8ac0', t: '#ffc8e2', r: '#fff0f6', x: '#fff' },
+  hViolet: { a: '#4a2a8a', m: '#a07aff', t: '#e0a8f0', r: '#f4ecff', x: '#fff' },
+  hWhite: { a: '#8a9a7a', m: '#eef6e4', t: '#ffffff', r: '#ffffff', x: '#d8f0a0' },
+  lav: { a: '#4a2a86', m: '#8a64d8', t: '#d2c0ff' },
+  lav2: { a: '#3a2070', m: '#7a50c8', t: '#c0a8ff' },
+  oWhite: { a: '#f0b8d8', m: '#fff4fa', t: '#ffffff', r: '#ffffff', x: '#c0207a', l: '#ffd84a' },
+  oPink: { a: '#c0347f', m: '#f27ab8', t: '#ffc4e0', r: '#ffe6f2', x: '#80083f', l: '#ffd84a' },
+  oPurple: { a: '#5e2490', m: '#a868d8', t: '#dcbcf8', r: '#f2e2ff', x: '#40085e', l: '#ffcf40' },
+  iBlue: { a: '#1c1a70', m: '#4a4ae0', t: '#9aa8ff', r: '#dce2ff' },
+  iPurple: { a: '#3a0a5a', m: '#8a2ad0', t: '#c884f8', r: '#f0dcff' },
+  iWhite: { a: '#9a9ac8', m: '#f2f2ff', t: '#ffffff', r: '#ffffff' },
+  popRed: { a: '#5a0408', m: '#f01e10', t: '#ff5a38', r: '#ffa080' },
+  popOrange: { a: '#a02a00', m: '#ff6a10', t: '#ffa040', r: '#ffd0a0' },
+  popPink: { a: '#8a1040', m: '#ff5a8a', t: '#ffa8c0', r: '#ffe0ea' },
+  callaWhite: { a: '#a8c890', m: '#f4f6e8', t: '#ffffff', r: '#ffffff', x: '#8a9a70' },
+  callaYellow: { a: '#b08a00', m: '#ffd83a', t: '#fff28a', r: '#fffbd0', x: '#a07000' },
+  callaBurg: { a: '#2a0010', m: '#7a0a30', t: '#c0305a', r: '#ff90b0', x: '#1a0008' },
+  callaPink: { a: '#a83060', m: '#ff88b8', t: '#ffd0e4', r: '#fff0f6', x: '#6a1038' },
+  sak: { a: '#e0447e', m: '#ff9cc2', t: '#ffdbe8', r: '#ffe8f0', x: '#a0104a' },
+  sakW: { a: '#f080aa', m: '#ffd0e2', t: '#fff4f8', r: '#ffffff', x: '#c0285e' },
+};
+const P = PAL;
+const SLOTS_OPEN = [[-.2, .2], [.06, -.1], [.24, .3], [-.33, -.18], [.35, -.22], [-.02, .44], [.02, -.4], [-.42, .14], [.44, .1]];
+const SLOTS_BUD = [[-.08, -.56], [-.38, -.36], [.38, -.5], [.12, -.64]];
+const TYPES = {
+  mix: { ru: 'Микс', open: 6, R: .29, smoke: [176, 104, 150], rib: '#f5a8c8' },
+  lilies: { ru: 'Лилии', open: 3, buds: 3, R: .5, Rb: .34, slots: [[-.19, .22], [.06, -.1], [.21, .32]], bslots: [[-.08, -.5], [-.36, -.2], [.36, -.38]], d: lily3, free: 1, leaf: .6, pal: [P.lilyPink, P.lilyPink, P.lilyDeep], smoke: [190, 92, 140], rib: '#ffd0e4' },
+  roses: { ru: 'Розы', open: 5, buds: 2, R: .31, Rb: .2, d: rose3, free: 1, leaf: .8, pal: [P.roseRed, P.roseRed, P.rosePink, P.roseRed], smoke: [170, 50, 70], rib: '#f4f0f0' },
+  tulips: { ru: 'Тюльпаны', open: 7, R: .27, up: 1, d: tulip3, free: 1, leaf: 1.2, pal: [P.tRed, P.tYellow, P.tPink, P.tPurple, P.tWhite, P.tPink], smoke: [180, 80, 120], rib: '#ffe6a0' },
+  peonies: { ru: 'Пионы', open: 4, buds: 1, R: .31, Rb: .18, d: peony3, free: 1, leaf: .8, pal: [P.pPink, P.pPink, P.pCoral, P.pWhite, P.pMagenta], smoke: [196, 110, 150], rib: '#ffffff' },
+  daisies: { ru: 'Ромашки', open: 7, R: .23, d: daisy3, free: 1, leaf: .6, pal: [P.dWhite, P.dWhite, P.dWhite, P.dPink], smoke: [120, 130, 110], rib: '#fff0a0' },
+  sunflowers: { ru: 'Подсолнухи', open: 3, R: .33, d: sunflower3, free: 1, leaf: 1, pal: [{}], smoke: [170, 120, 40], rib: '#a8d8ff' },
+  gerberas: { ru: 'Герберы', open: 5, R: .26, d: gerbera3, free: 1, leaf: .7, pal: [P.gOrange, P.gPink, P.gYellow, P.gRed, P.gPink], smoke: [190, 90, 70], rib: '#ffffff' },
+  chrysanthemums: { ru: 'Хризантемы', open: 5, R: .3, d: chrys3, free: 1, leaf: .7, pal: [P.cYellow, P.cWhite, P.cLilac, P.cOrange], smoke: [160, 120, 90], rib: '#d0c0ff' },
+  hydrangeas: { ru: 'Гортензии', open: 3, R: .3, d: hydrangea3, free: 1, leaf: 1, pal: [P.hBlue, P.hPink, P.hViolet, P.hBlue, P.hWhite], smoke: [100, 110, 190], rib: '#ffffff' },
+  lavender: { ru: 'Лаванда', n: 20, sz: 2.1, along: lavAlong, leaf: 0, pal: [P.lav, P.lav2], smoke: [120, 90, 190], rib: '#f2e6ff', ry: .3, dy: -.05 },
+  orchids: { ru: 'Орхидеи', n: 4, sz: 1.5, along: orchidAlong, arch: 1, leaf: 0, pal: [P.oWhite, P.oPink, P.oPurple, P.oPink], smoke: [170, 90, 170], rib: '#ffffff', rx: .42, ry: .16, dy: -.12 },
+  irises: { ru: 'Ирисы', open: 4, buds: 1, R: .34, Rb: .3, up: .6, d: iris3, free: 1, leaf: 1.2, pal: [P.iBlue, P.iPurple, P.iPurple, P.iWhite], smoke: [90, 80, 190], rib: '#ffe080' },
+  poppies: { ru: 'Маки', open: 5, buds: 2, R: .31, Rb: .16, d: poppy3, free: 1, leaf: .5, pal: [P.popRed, P.popRed, P.popOrange, P.popPink], smoke: [180, 50, 40], rib: '#ffffff' },
+  callas: { ru: 'Каллы', open: 6, R: .3, up: 1, d: calla3, free: 1, leaf: 0, pal: [P.callaWhite, P.callaWhite, P.callaYellow, P.callaBurg, P.callaPink], smoke: [150, 130, 140], rib: '#e8d0b0' },
+  sakura: { ru: 'Сакура', n: 4, sz: 1.05, rx: .36, ry: .3, along: sakuraAlong, leaf: 0, stem: ['#6b4636', '#a8806c'], pal: [P.sak, P.sakW], smoke: [196, 120, 160], rib: '#ffffff' },
+};
+const ORDER = ['mix', 'lilies', 'roses', 'tulips', 'peonies', 'daisies', 'sunflowers', 'gerberas', 'chrysanthemums', 'hydrangeas', 'lavender', 'orchids', 'irises', 'poppies', 'callas', 'sakura'];
+const MIXPOOL = ['roses', 'roses', 'lilies', 'peonies', 'tulips', 'gerberas', 'hydrangeas', 'daisies', 'sunflowers', 'chrysanthemums', 'irises', 'poppies', 'callas'];
+
+/* ---------- bouquet model ---------- */
+let stems = [], blades = [], sparks = [], tint = [190, 92, 140], ribbon = '#ffd0e4', cur = 'lilies';
+function build(type) {
+  rng = seeded((Math.random() * 1e9) | 0);
+  const ty = TYPES[type];
+  let list;
+  if (type === 'mix') {
+    const pool = MIXPOOL.slice();
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    list = pool.slice(0, ty.open);
+  } else list = Array(ty.n || 1).fill(type);
+  let lay = null;
+  if (ty.open) {
+    const m = rng() < .5 ? -1 : 1, mixList = list;
+    lay = [...(ty.slots || SLOTS_OPEN).slice(0, ty.open).map(([x, y]) => [x, y, 0]), ...(ty.bslots || SLOTS_BUD).slice(0, ty.buds || 0).map(([x, y]) => [x, y, 1])]
+      .map(([x, y, b]) => ({ x: x * m + (rng() - .5) * .05, y: y + (rng() - .5) * .05, bud: b }));
+    list = lay.map((_, i) => type === 'mix' ? mixList[i] : type);
+  }
+  const n = list.length, off = rng() * TAU, rx = ty.rx || .3, ry = ty.ry || .24;
+  stems = list.map((tp, i) => {
+    const T = TYPES[tp], rad = Math.sqrt((i + .5) / n), a = i * 2.39996 + off;
+    let x = Math.cos(a) * rad * rx + (rng() - .5) * .04, y = Math.sin(a) * rad * ry + (rng() - .5) * .04;
+    if (lay) { x = lay[i].x; y = lay[i].y - x * x * 1.1; }
+    const bud = lay ? lay[i].bud : 0;
+    const rnd = Array.from({ length: 48 }, rng);
+    const lv = [];
+    const nl = T.leaf ? (lay ? (bud ? 1 : 3) : 1 + (rng() < .6 ? 1 : 0)) : 0;
+    for (let j = 0; j < nl; j++) lv.push({ s: (lay ? .3 + j * .18 : .45) + rng() * (lay ? .12 : .3), side: j % 2 ? 1 : -1, az: (j % 2 ? 0 : Math.PI) + (rng() - .5), sz: T.leaf * (.8 + rng() * .4) });
+    return {
+      type: tp, T, P: T.pal[Math.floor(rng() * T.pal.length)], hx: x, hy: y + x * x * 1.1 + (T.dy || 0) * (type === 'mix' ? .3 : 1), hz: (rng() - .5) * .3 + y * .35,
+      R: lay ? (bud ? ty.Rb : ty.R * (type === 'mix' && T.up ? .85 : 1)) * (.92 + rng() * .16) : .2 * T.sz * Math.sqrt(6 / n) * (.9 + rng() * .2), bud,
+      ax: bud ? nz3([x * 1.2, 1.6, .2]) : T.up ? nz3([x * 1.6 + (rng() - .5) * .3, .7 + T.up * .6, .55 + rng() * .3]) : nz3([x * 2.2 + (rng() - .5) * .4, .55 + rng() * .35, 1 + rng() * .4]), o: (rng() - .5) * .07, ph: rng() * TAU, rot: rng() * TAU, sq: .72 + rng() * .22, rnd, lv, d: 0
+    };
+  });
+  const byDist = stems.slice().sort((a, b) => Math.hypot(a.hx, a.hy) - Math.hypot(b.hx, b.hy));
+  const step = Math.min(.16, 1.6 / n);
+  byDist.forEach((s, i) => s.d = .3 + i * step);
+  stems.sort((a, b) => a.hy - b.hy);
+  blades = Array.from({ length: 11 }, (_, i) => {
+    const side = i % 2 ? 1 : -1;
+    return { a: .06 + rng() * .62, az: (side > 0 ? 0 : Math.PI) + (rng() - .5) * 1.8, L: .3 + rng() * .32, w: .008 + rng() * .006, bend: .15 + rng() * .45, front: rng() < .3, ph: rng() * TAU, d: rng() * .6, o: (rng() - .5) * .06 };
+  });
+  sparks = Array.from({ length: 18 }, () => ({ x: (rng() - .5) * 1.25, y: -.95 + rng() * 1.25, ph: rng() * TAU, sp: .8 + rng() * 1.4, s: .5 + rng() * .8 }));
+  tint = ty.smoke; ribbon = ty.rib;
+}
+
+/* ---------- canvas setup ---------- */
+const cv = document.getElementById('gl');
+const scene = document.createElement('canvas'), sx = scene.getContext('2d');
+const smoke = document.createElement('canvas'), mx = smoke.getContext('2d');
+let SS = 3;
+let W, H, dpr, cols, rows, cw, ch, S, cx, baseY, tieY, cyH, sImg;
+
+/* ---------- WebGL text renderer ---------- */
+const gl = cv.getContext('webgl', { antialias: false, alpha: false, premultipliedAlpha: false });
+let prog, uRes, uGrid, uN, texS, texG, NG = 1, ctx2;
+if (gl) {
+  const vs = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+  const fs = `precision mediump float;
+uniform sampler2D S,G;uniform vec2 res,grid;uniform float N;
+void main(){
+ vec2 fc=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y);
+ vec2 q=fc/res*grid, cell=floor(q), f=fract(q);
+ vec2 uv=(cell+.5)/grid, px=1./grid;
+ vec3 c=texture2D(S,uv).rgb;
+ vec3 g=(texture2D(S,uv+vec2(px.x*1.6,0.)).rgb+texture2D(S,uv-vec2(px.x*1.6,0.)).rgb+texture2D(S,uv+vec2(0.,px.y*1.6)).rgb+texture2D(S,uv-vec2(0.,px.y*1.6)).rgb)*.25;
+ float m=max(c.r,max(c.g,c.b));
+ float idx=floor(clamp(pow(m,1.25)*1.1,0.,.999)*N);
+ float a=texture2D(G,vec2((idx+f.x)/N,f.y)).r;
+ vec3 col=c/max(m,.02)*(.28+.95*m);
+ gl_FragColor=vec4(col*a*1.16+g*.18+c*.05,1.);
+}`;
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+  prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) prog = null;
+}
+if (prog) {
+  gl.useProgram(prog);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const lp = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
+  uRes = gl.getUniformLocation(prog, 'res'); uGrid = gl.getUniformLocation(prog, 'grid'); uN = gl.getUniformLocation(prog, 'N');
+  const mk = (unit, filt) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filt); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filt);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+  texS = mk(0, gl.LINEAR); texG = mk(1, gl.LINEAR);
+  gl.uniform1i(gl.getUniformLocation(prog, 'S'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'G'), 1);
+} else ctx2 = cv.getContext('2d');
+
+function buildGlyphs() {
+  const gw = Math.max(5, Math.round(cw * dpr)), gh = Math.max(7, Math.round(ch * dpr));
+  const cand = " .'`,:-;~^=+*!ilrcvxoeaszunJ7?LCXZUO0Q#%&$8@BMW";
+  const tc = document.createElement('canvas'); tc.width = gw; tc.height = gh;
+  const t = tc.getContext('2d', { willReadFrequently: true });
+  const font = `700 ${Math.round(gh * .95)}px ui-monospace,Menlo,Consolas,"Courier New",monospace`;
+  const cov = [...cand].map(chr => {
+    t.fillStyle = '#000'; t.fillRect(0, 0, gw, gh); t.fillStyle = '#fff'; t.font = font; t.textAlign = 'center'; t.textBaseline = 'middle';
+    t.fillText(chr, gw / 2, gh * .54);
+    const d = t.getImageData(0, 0, gw, gh).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i];
+    return [chr, s];
+  });
+  const max = Math.max(...cov.map(c => c[1])), want = 14, picked = [];
+  for (let i = 0; i < want; i++) {
+    const target = i / (want - 1) * max;
+    let best = null, bd = 1e18;
+    for (const c of cov) { if (picked.includes(c[0])) continue; const dd = Math.abs(c[1] - target); if (dd < bd) { bd = dd; best = c[0]; } }
+    picked.push(best);
+  }
+  const at = document.createElement('canvas'); at.width = gw * want; at.height = gh;
+  const a = at.getContext('2d'); a.fillStyle = '#000'; a.fillRect(0, 0, at.width, at.height);
+  a.fillStyle = '#fff'; a.font = font; a.textAlign = 'center'; a.textBaseline = 'middle';
+  picked.forEach((chr, i) => a.fillText(chr, i * gw + gw / 2, gh * .54));
+  NG = want;
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texG);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, at);
+}
+
+function resize() {
+  W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2.5);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const target = cl(Math.min(W, H * .62) / 215, 1.9, 4);
+  cols = Math.max(40, Math.round(W / target)); rows = Math.max(40, Math.round(H / (target * 1.42)));
+  cw = W / cols; ch = H / rows; lw = cw * .5;
+  scene.width = cols * SS; scene.height = rows * SS;
+  smoke.width = Math.ceil(cols / 2); smoke.height = Math.ceil(rows / 2); sImg = mx.createImageData(smoke.width, smoke.height);
+  if (prog) { gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(uRes, cv.width, cv.height); gl.uniform2f(uGrid, cols, rows); buildGlyphs(); gl.uniform1f(uN, NG); }
+  S = Math.min(W * 1.0, H * .64); cx = W / 2; baseY = H * .99; tieY = baseY - S * .55; cyH = tieY - S * .75;
+}
+
+/* ---------- smoke ---------- */
+const perm = new Uint8Array(512);
+{ const r = seeded(7); for (let i = 0; i < 256; i++) perm[i] = i; for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [perm[i], perm[j]] = [perm[j], perm[i]]; } for (let i = 0; i < 256; i++) perm[i + 256] = perm[i]; }
+const hs = (i, j) => perm[(perm[i & 255] + (j & 255)) & 255] / 255;
+function vn(x, y) { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf); const a = hs(xi, yi), b = hs(xi + 1, yi), c = hs(xi, yi + 1), d = hs(xi + 1, yi + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
+const fbm = (x, y) => (vn(x, y) * .5 + vn(x * 2.03 + 5.2, y * 2.03 + 1.3) * .25 + vn(x * 4.1 + 2.1, y * 4.1 + 7.7) * .125) / .875;
+let curTint = tint.slice();
+function drawSmoke(tt, amp) {
+  const w = smoke.width, h = smoke.height, d = sImg.data, asp = (h * ch) / (w * cw);
+  for (let k = 0; k < 3; k++) curTint[k] += (tint[k] - curTint[k]) * .05;
+  const [r0, g0, b0] = curTint;
+  for (let j = 0; j < h; j++) {
+    const y = j / h * 2.2 * asp;
+    for (let i = 0; i < w; i++) {
+      const x = i / w * 2.2;
+      const q = fbm(x * 1.1 + tt * .03, y * 1.1 + tt * .05);
+      const r2 = fbm(x + 2.8 * q - tt * .02, y + 2.8 * q + tt * .07);
+      let v = 1 - Math.abs(2 * r2 - 1); v = v * v; v = v * v; v = v * v * v;
+      const val = (v * .6 + q * q * q * .16) * amp, o = (j * w + i) * 4;
+      d[o] = r0 * val; d[o + 1] = g0 * val; d[o + 2] = b0 * val; d[o + 3] = 255;
+    }
+  }
+  mx.putImageData(sImg, 0, 0);
+}
+
+/* ---------- scene ---------- */
+let pivY = 0;
+const proj = v => { const q = rotv(v); return [cx + q[0], pivY - q[1], q[2]]; };
+function stemPts(st, t) {
+  const sw = (Math.sin(t * .7 + st.ph) * .008 + Math.sin(t * 1.3 + st.ph * 2) * .003) * S * MOT;
+  const H = [st.hx * S + sw, pivY - (cyH + st.hy * S), (st.hz || 0) * S];
+  const B = [st.o * S, pivY - (baseY + 6), 0], T = [st.o * S * .35, pivY - tieY, 0];
+  let Q = [T[0] + (H[0] - T[0]) * .15 + sw * .4, T[1] + (H[1] - T[1]) * .5, T[2] + (H[2] - T[2]) * .3];
+  if (st.T.arch) Q = [T[0] + (H[0] - T[0]) * .35, H[1] + S * .28, H[2] * .5];
+  const pts = [];
+  for (let i = 0; i < 6; i++) { const u = i / 6; pts.push(proj([lerp(B[0], T[0], u), lerp(B[1], T[1], u), 0])); }
+  for (let i = 0; i <= 22; i++) { const u = i / 22, a = (1 - u) * (1 - u), b = 2 * u * (1 - u), c = u * u; pts.push(proj([a * T[0] + b * Q[0] + c * H[0], a * T[1] + b * Q[1] + c * H[1], a * T[2] + b * Q[2] + c * H[2]])); }
+  return pts;
+}
+function partial(pts, g) {
+  const f = g * (pts.length - 1), n = Math.floor(f), out = pts.slice(0, n + 1);
+  if (n < pts.length - 1) { const a = pts[n], b = pts[n + 1], u = f - n; out.push([lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)]); }
+  return out;
+}
+function stroke(c, pts, col, hi, w) {
+  if (pts.length < 2) return;
+  c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath();
+  pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]));
+  c.strokeStyle = col; c.lineWidth = w; c.stroke();
+  c.strokeStyle = hi; c.lineWidth = w * .35; c.stroke();
+}
+function bladePts(b, t) {
+  const g = sm((t - b.d) / 1.9); if (g <= 0) return null;
+  const L = b.L * S * g, sway = Math.sin(t * .8 + b.ph) * .03 * MOT, N = 12, pts = [];
+  let p = [b.o * S, pivY - (tieY + S * .1), 0];
+  for (let i = 0; i <= N; i++) {
+    const s = i / N, tl = b.a + b.bend * s * s + sway * s;
+    pts.push(proj(p));
+    p = [p[0] + Math.sin(tl) * Math.cos(b.az) * L / N, p[1] + Math.cos(tl) * L / N, p[2] + Math.sin(tl) * Math.sin(b.az) * L / N];
+  }
+  return pts;
+}
+function drawBlade(c, b, pts) {
+  const N = pts.length - 1, left = [], right = [];
+  for (let i = 0; i <= N; i++) {
+    const s = i / N, a = pts[Math.max(0, i - 1)], q = pts[Math.min(N, i + 1)];
+    let dx = q[0] - a[0], dy = q[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    const w = b.w * S * Math.pow(1 - s, .7) * Math.min(1, s * 5 + .3);
+    left.push([pts[i][0] - dy * w, pts[i][1] + dx * w]); right.push([pts[i][0] + dy * w, pts[i][1] - dx * w]);
+  }
+  c.beginPath(); left.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); right.reverse().forEach(p => c.lineTo(p[0], p[1])); c.closePath();
+  c.fillStyle = '#3f8a44'; c.fill(); c.strokeStyle = '#a8e098'; c.lineWidth = lw * .6; c.stroke();
+}
+function drawLeaf(c, x, y, a, L) {
+  c.save(); c.translate(x, y); c.rotate(a);
+  petal(c, L, L * .2, { p: .9, q: .9, cu: .12, st: ['#2f6e32', '#5fa85a', '#8fd080'], rim: '#cdeebc', rib: '#cdeebc', vn: 4, vc: '#a8dc98', va: .4 });
+  c.restore();
+}
+function drawRibbon(c, a) {
+  if (a <= 0) return;
+  const tp = proj([0, pivY - tieY - S * .02, 0]);
+  c.save(); c.globalAlpha = a; c.translate(tp[0], tp[1]); c.scale(.55 + .45 * Math.abs(Math.cos(yaw)), 1);
+  const s = S;
+  for (const side of [-1, 1]) {
+    c.beginPath(); c.moveTo(0, 0);
+    c.quadraticCurveTo(side * s * .05, s * .1, side * s * .07 + Math.sin(performance.now() / 900 + side) * s * .006, s * .19);
+    c.lineTo(side * s * .1, s * .17);
+    c.quadraticCurveTo(side * s * .07, s * .08, side * s * .015, 0);
+    c.fillStyle = ribbon; c.fill();
+  }
+  el(c, 0, 0, s * .1, s * .028, ribbon);
+  for (const side of [-1, 1]) {
+    c.save(); c.rotate(side * .32);
+    el(c, side * s * .075, -s * .005, s * .075, s * .036, ribbon);
+    el(c, side * s * .07, -s * .003, s * .042, s * .016, '#2a1420');
+    c.restore();
+  }
+  el(c, 0, 0, s * .022, s * .022, '#ffffff');
+  c.restore();
+}
+function drawSparkle(c, x, y, s, a) {
+  if (a <= .02) return;
+  c.globalAlpha = a; c.strokeStyle = '#ffffff'; c.lineWidth = lw * .9;
+  line(c, x - s, y, x + s, y); line(c, x, y - s * 1.4, x, y + s * 1.4);
+  el(c, x, y, lw * .9, lw * .9, '#ffffff'); c.globalAlpha = 1;
+}
+
+let t0 = performance.now(), frameN = 0, dt = 0, vYaw = 0, drag = null, lastTouch = -1e9;
+function updateView(now) {
+  if (!drag) {
+    yaw += vYaw; vYaw *= .94;
+    if (now - lastTouch > 3500) {
+      const target = Math.round(yaw / TAU) * TAU + .3 * Math.sin(now / 1000 * .35) * MOT;
+      yaw += (target - yaw) * .012; pitch += (0 - pitch) * .02;
+    }
+  }
+  pivY = (cyH + tieY) / 2;
+  setRot();
+}
+cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; vYaw = 0; lastTouch = performance.now(); try { cv.setPointerCapture(e.pointerId); } catch (_) {} });
+cv.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  yaw += dx * .009; pitch = cl(pitch + dy * .006, -.6, .6); vYaw = dx * .009; lastTouch = performance.now();
+});
+const endDrag = () => { drag = null; lastTouch = performance.now(); };
+cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+addEventListener('keydown', e => { if (e.key === 'ArrowLeft') { vYaw = -.06; lastTouch = performance.now(); } if (e.key === 'ArrowRight') { vYaw = .06; lastTouch = performance.now(); } });
+function render(now) {
+  const t = reduce ? 30 : (now - t0) / 1000, tt = now / 1000;
+  if (frameN++ % 2 === 0) drawSmoke(tt * MOT, sm(((now - tStart) / 1000) / 2.5) * .95);
+  const c = sx, d0 = performance.now();
+  c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
+  c.imageSmoothingEnabled = true; c.drawImage(smoke, 0, 0, scene.width, scene.height);
+  c.setTransform(SS / cw, 0, 0, SS / ch, 0, 0);
+
+  updateView(now);
+  const bl = blades.map(b => [b, bladePts(b, t)]).filter(x => x[1]);
+  bl.forEach(([b, p]) => p[6][2] < 0 && drawBlade(c, b, p));
+  const geo = stems.map(st => {
+    const full = stemPts(st, t), g = sm((t - st.d) / 2.1), k = sm((t - st.d - 1.9) / 2.6);
+    return { st, full, g, k, pts: partial(full, g) };
+  });
+  for (const o of geo) {
+    const col = o.st.T.stem || ['#4f9450', '#c2ecac'];
+    stroke(c, o.pts, col[0], col[1], S * (o.st.T.stem ? .014 : .011));
+    for (const lf of o.st.lv) {
+      const s = lf.s; if (o.g < s) continue;
+      const [x, y, a] = at(o.full, s), e = sm((o.g - s) / .2);
+      const ca = Math.cos(yaw + lf.az);
+      drawLeaf(c, x, y, a + .75 * ca, o.st.R * S * .75 * lf.sz * e * (.55 + .45 * Math.abs(ca)));
+    }
+  }
+  bl.forEach(([b, p]) => p[6][2] >= 0 && drawBlade(c, b, p));
+  drawRibbon(c, sm((t - 1.6) / 1.2));
+  geo.forEach(o => o.z = o.full[o.full.length - 1][2]);
+  geo.sort((a, b) => a.z - b.z);
+  for (const o of geo) {
+    const st = o.st, r = st.R * S;
+    if (st.T.along) { st.T.along(c, st, o.full, o.g, o.k, r, t); continue; }
+    if (o.g < .72) continue;
+    const tip = o.pts[o.pts.length - 1], pv = o.pts[o.pts.length - 2] || tip;
+    const gs = sm((o.g - .72) / .28);
+    c.save(); c.translate(tip[0], tip[1]);
+    if (!st.T.free) c.rotate(st.T.side ? Math.atan2(tip[0] - pv[0], -(tip[1] - pv[1])) : st.hx * .5 + Math.sin(t * .9 + st.ph) * .03 * MOT);
+    c.scale(gs, gs);
+    st.T.d(c, r, o.k, st.P, st);
+    c.restore();
+  }
+  const sa = sm((t - 3.6) / 1.6);
+  for (const p of sparks) {
+    const tw = .5 + .5 * Math.sin(tt * p.sp + p.ph);
+    drawSparkle(c, cx + p.x * S, cyH + p.y * S, S * .018 * p.s * (.6 + .4 * tw), sa * tw * tw);
+  }
+
+  dt = dt * .95 + (performance.now() - d0) * .05;
+  if (dt > 24 && SS === 3 && frameN > 90) { SS = 2; resize(); }
+  if (prog) {
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texS);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, scene);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  } else {
+    ctx2.imageSmoothingEnabled = true; ctx2.drawImage(scene, 0, 0, cv.width, cv.height);
+  }
+  if (t > 5.6 && !nv.classList.contains('on')) nv.classList.add('on');
+  requestAnimationFrame(render);
+}
+
+/* ---------- UI ---------- */
+const nv = document.getElementById('nv'), row = document.getElementById('row');
+row.innerHTML = ORDER.map(k => `<button type="button" id="b-${k}" data-k="${k}" aria-pressed="false">${TYPES[k].ru}</button>`).join('') +
+  '<button type="button" id="b-again" class="again">Вырастить заново</button>';
+let tStart = performance.now();
+function start(k) {
+  cur = TYPES[k] ? k : 'lilies';
+  build(cur); t0 = performance.now();
+  row.querySelectorAll('[data-k]').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === cur));
+  const b = document.getElementById('b-' + cur);
+  b && b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+}
+row.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'b-again') return start(cur);
+  const k = b.dataset.k;
+  if (k === cur) return start(k);
+  try { history.replaceState(null, '', '#' + k); } catch (_) {}
+  start(k);
+});
+addEventListener('hashchange', () => { const k = location.hash.slice(1); if (TYPES[k] && k !== cur) start(k); });
+addEventListener('resize', resize);
+resize();
+start(location.hash.slice(1));
+requestAnimationFrame(render);
+}
+</script>
+</body>
+</html>
